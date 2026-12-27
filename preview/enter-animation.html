@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>folia-xinxin 彩虹光标入场动画预览</title>
+<style>
+  html,body{margin:0;height:100%;background:#e9ecf3;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,'Segoe UI',sans-serif}
+  canvas{display:block;width:390px;height:844px;box-shadow:0 18px 60px rgba(16,24,48,.28)}
+</style>
+</head>
+<body>
+<canvas id="stage" width="780" height="1688"></canvas>
+<script>
+// 1:1 replica of app/src/main/java/top/izuna/yuling/EnterSplash.kt
+const W = 390, H = 844, S = 2, SPLASH_MS = 3040;
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+ctx.scale(S, S);
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const smooth01 = v => { const c = clamp01(v); return c * c * (3 - 2 * c); };
+const easeOutCubic = v => { const c = clamp01(v); const d = 1 - c; return 1 - d * d * d; };
+const easeOutBack = v => { const c = clamp01(v); const t = c - 1; return 1 + 2.2 * t * t * t + 1.2 * t * t; };
+function bezierEasing(x1, y1, x2, y2) {
+  const cx = 3*x1, bx = 3*(x2-x1)-cx, ax = 1-cx-bx;
+  const cy = 3*y1, by = 3*(y2-y1)-cy, ay = 1-cy-by;
+  const sampX = t => ((ax*t+bx)*t+cx)*t;
+  const sampY = t => ((ay*t+by)*t+cy)*t;
+  const dX = t => (3*ax*t+2*bx)*t+cx;
+  return x => {
+    let t = x;
+    for (let i=0;i<8;i++){ const e=sampX(t)-x; if(Math.abs(e)<1e-5) break; const d=dX(t); if(Math.abs(d)<1e-6) break; t-=e/d; }
+    return sampY(clamp01(t));
+  };
+}
+const DrawEase = bezierEasing(0.32, 0.0, 0.22, 1.0);
+const EnterEase = bezierEasing(0.20, 0.72, 0.30, 1.0);
+const RevealEase = bezierEasing(0.65, 0.0, 0.35, 1.0);
+
+// ---------- design geometry (design units anchored at the word center) ----------
+const DESIGN_CX = 195, DESIGN_CY = 322, ASC = 108, BASE_Y = 376, TOP_Y = 268;
+const WORD_LEFT = 50.5, WORD_WIDTH = 264, PERIOD = 13, PERIOD_GAP = 12;
+const INTRO_BASELINE = 438;
+const CHIPS_TOP = 474, CHIP_H = 32;
+const BUTTON_TOP = 680, BUTTON_H = 54, BUTTON_W = 238;
+const CLICK_DESIGN = {x:264, y:690};
+const MERGE_DESIGN = {x:195, y:626};
+
+// Fit the whole stage on portrait phones, keep it safe on short/landscape screens.
+const dpUnit = Math.min(1, W/360, H/760);   // preview is 390x844 -> 1.0
+const wordPx = dpUnit;
+const cx = W*0.5, cy = H*0.39;
+const mapX = x => cx + (x - DESIGN_CX) * wordPx;
+const mapY = y => cy + (y - DESIGN_CY) * wordPx;
+const mapPt = p => ({x:mapX(p.x), y:mapY(p.y)});
+
+const STROKE = 15;
+const COLORS = {
+  f:'#FF4D4F',      // 红
+  o:'#FF8A1F',      // 橙
+  y:'#FFC21A',      // 黄 (intro)
+  l:'#20B96B',      // 绿
+  c:'#12C5D8',      // 青 (usage chips)
+  i:'#2F7BFF',      // 蓝
+  a:'#7C4DFF',      // 紫
+};
+const RAINBOW = ['#FF4D4F','#FF8A1F','#FFC21A','#20B96B','#12C5D8','#2F7BFF','#7C4DFF'];
+const NAVY = '#18294D';
+
+function ovalCmd(cx0, cy0, rx, ry) {
+  const k = 0.5522848;
+  return [
+    ['M', cx0, cy0-ry],
+    ['C', cx0+rx*k, cy0-ry, cx0+rx, cy0-ry*k, cx0+rx, cy0],
+    ['C', cx0+rx, cy0+ry*k, cx0+rx*k, cy0+ry, cx0, cy0+ry],
+    ['C', cx0-rx*k, cy0+ry, cx0-rx, cy0+ry*k, cx0-rx, cy0],
+    ['C', cx0-rx, cy0-ry*k, cx0-rx*k, cy0-ry, cx0, cy0-ry],
+  ];
+}
+
+// Word letters: sampled once, in design units (absolute design coords).
+const LETTERS = [
+  { ch:'f', x:0, color:COLORS.f, start:190, exit:{x:-30,y:-42},
+    seq:[
+      { kind:'path', dur:520, cmds:[['M',41,16],['C',33,2,13,3,13,22],['L',13,105]] },
+      { kind:'move', dur:55 },
+      { kind:'path', dur:175, cmds:[['M',1,56],['L',41,56]] },
+    ] },
+  { ch:'o', x:60, color:COLORS.o, start:215, exit:{x:8,y:-52},
+    seq:[ { kind:'path', dur:620, cmds:ovalCmd(29, 75, 25.5, 31.5) } ] },
+  { ch:'l', x:132, color:COLORS.l, start:245, exit:{x:-18,y:-48},
+    seq:[ { kind:'path', dur:440, cmds:[['M',11,3],['L',11,105]] } ] },
+  { ch:'i', x:168, color:COLORS.i, start:265, exit:{x:24,y:-46},
+    seq:[
+      { kind:'path', dur:370, cmds:[['M',12,50],['L',12,105]] },
+      { kind:'move', dur:50 },
+      { kind:'dot', dur:145, cx:12, cy:22, r:8.5 },
+    ] },
+  { ch:'a', x:206, color:COLORS.a, start:295, exit:{x:40,y:-40},
+    seq:[
+      { kind:'path', dur:480, cmds:ovalCmd(21, 75, 19.5, 31.5) },
+      { kind:'move', dur:55 },
+      { kind:'path', dur:230, cmds:[['M',43,46],['L',43,105]] },
+    ] },
+];
+
+function pointOnCubic(p0,p1,p2,p3,t){
+  const v=1-t;
+  return { x:v*v*v*p0.x+3*v*v*t*p1.x+3*v*t*t*p2.x+t*t*t*p3.x,
+           y:v*v*v*p0.y+3*v*v*t*p1.y+3*v*t*t*p2.y+t*t*t*p3.y };
+}
+const WORD_LEFT_DESIGN = WORD_LEFT;
+LETTERS.forEach(letter=>{
+  const ox = WORD_LEFT + letter.x, oy = TOP_Y;
+  for(const item of letter.seq){
+    if(item.kind==='path'){
+      const pts=[]; let cur=null;
+      for(const c of item.cmds){
+        if(c[0]==='M'){ cur={x:c[1],y:c[2]}; pts.push({x:ox+cur.x,y:oy+cur.y}); }
+        else if(c[0]==='L'){ const p0=cur,p1={x:c[1],y:c[2]}; for(let i=1;i<=18;i++){ const t=i/18; pts.push({x:ox+p0.x+(p1.x-p0.x)*t,y:oy+p0.y+(p1.y-p0.y)*t}); } cur=p1; }
+        else if(c[0]==='C'){ const p0=cur,p1={x:c[1],y:c[2]},p2={x:c[3],y:c[4]},p3={x:c[5],y:c[6]};
+          for(let i=1;i<=42;i++){ const p=pointOnCubic(p0,p1,p2,p3,i/42); pts.push({x:ox+p.x,y:oy+p.y}); } cur=p3; }
+      }
+      const lens=[0]; let total=0;
+      for(let i=1;i<pts.length;i++){ total+=Math.hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y); lens.push(total); }
+      item.samples=pts; item.lens=lens; item.length=total;
+    }
+  }
+  let t=letter.start;
+  for(const item of letter.seq){
+    item.startMs=t; item.endMs=t+item.dur; t=item.endMs;
+    if(item.kind==='path'){ item.startPoint=item.samples[0]; item.endPoint=item.samples[item.samples.length-1]; }
+    if(item.kind==='dot'){ item.center={x:ox+item.cx, y:oy+item.cy}; }
+  }
+  letter.endMs=t;
+  letter.firstPoint = letter.seq[0].startPoint || letter.seq[0].center;
+  let lp=null;
+  for(let i=letter.seq.length-1;i>=0;i--){ const it=letter.seq[i]; if(it.kind==='path'){ lp=it.endPoint; break; } if(it.kind==='dot'){ lp=it.center; break; } }
+  letter.lastPoint = lp;
+  letter.entryFrom = {
+    f:{x:WORD_LEFT+letter.x-96, y:TOP_Y-52},
+    o:{x:WORD_LEFT+letter.x+8, y:TOP_Y-138},
+    l:{x:WORD_LEFT+letter.x+46, y:TOP_Y-128},
+    i:{x:WORD_LEFT+letter.x+128, y:TOP_Y-104},
+    a:{x:WORD_LEFT+letter.x+185.5, y:TOP_Y+20},
+  }[letter.ch];
+});
+
+function posAlong(item, u){
+  const target=clamp01(u)*item.length;
+  let lo=0, hi=item.lens.length-1;
+  while(lo<hi-1){ const mid=(lo+hi)>>1; if(item.lens[mid]<target) lo=mid; else hi=mid; }
+  const l0=item.lens[lo], l1=item.lens[hi];
+  const f=l1>l0 ? (target-l0)/(l1-l0) : 0;
+  const p0=item.samples[lo], p1=item.samples[Math.min(hi,item.samples.length-1)];
+  return {x:p0.x+(p1.x-p0.x)*f, y:p0.y+(p1.y-p0.y)*f};
+}
+function drawPartialStroke(item, u, color){
+  const target=clamp01(u)*item.length;
+  ctx.save();
+  ctx.lineCap='round'; ctx.lineJoin='round';
+  ctx.strokeStyle='rgba(14,64,110,0.13)'; ctx.lineWidth=STROKE+1.5;
+  ctx.beginPath(); ctx.moveTo(item.samples[0].x, item.samples[0].y+2.5);
+  for(let i=1;i<item.samples.length;i++){
+    if(item.lens[i]>target){ const p=posAlong(item,u); ctx.lineTo(p.x,p.y+2.5); break; }
+    ctx.lineTo(item.samples[i].x,item.samples[i].y+2.5);
+  }
+  ctx.stroke();
+  ctx.strokeStyle=color; ctx.lineWidth=STROKE;
+  ctx.beginPath(); ctx.moveTo(item.samples[0].x,item.samples[0].y);
+  for(let i=1;i<item.samples.length;i++){
+    if(item.lens[i]>target){ const p=posAlong(item,u); ctx.lineTo(p.x,p.y); break; }
+    ctx.lineTo(item.samples[i].x,item.samples[i].y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- pointer path (design units) ----------
+function cursorPath(height){
+  const p=new Path2D();
+  p.moveTo(0,0); p.lineTo(0,0.82*height); p.lineTo(0.20*height,0.635*height);
+  p.lineTo(0.36*height,0.97*height); p.lineTo(0.50*height,0.915*height);
+  p.lineTo(0.325*height,0.58*height); p.lineTo(0.58*height,0.58*height); p.closePath();
+  return p;
+}
+function drawPointerDesign(tip, height, fill, scale=1, rotation=0, alpha=1, brush=null, pxScale=1){
+  if(alpha<=0.001) return;
+  const p=cursorPath(height);
+  ctx.save();
+  ctx.translate(tip.x, tip.y); ctx.rotate(rotation*Math.PI/180); ctx.scale(pxScale*scale, pxScale*scale);
+  // shadow
+  ctx.save();
+  ctx.translate(height*0.045, height*0.10);
+  ctx.fillStyle=`rgba(14,52,104,${0.20*alpha})`; ctx.fill(p);
+  ctx.restore();
+  ctx.lineJoin='round'; ctx.lineCap='round';
+  ctx.strokeStyle=`rgba(255,255,255,${alpha})`; ctx.lineWidth=height*0.135; ctx.stroke(p);
+  ctx.globalAlpha = alpha;
+  if(brush){
+    const g=ctx.createLinearGradient(0,0,0.58*height,0);
+    RAINBOW.forEach((c,i)=>g.addColorStop(i/(RAINBOW.length-1), c));
+    ctx.fillStyle=g;
+  } else {
+    ctx.fillStyle=fill;
+  }
+  ctx.fill(p);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle=`rgba(255,255,255,${alpha})`; ctx.lineWidth=height*0.045; ctx.stroke(p);
+  ctx.restore();
+}
+function rr(x,y,w,h,r){ const p=new Path2D(); p.roundRect(x,y,w,h,r); return p; }
+
+// ---------- word cursor eval (design coords) ----------
+function nextPointAfter(letter, moveIndex){
+  for(let i=moveIndex+1;i<letter.seq.length;i++){
+    const it=letter.seq[i];
+    if(it.kind==='path') return it.startPoint;
+    if(it.kind==='dot') return it.center;
+  }
+  return letter.lastPoint;
+}
+function evalWordCursor(letter, t){
+  if(t < letter.start){
+    const raw=clamp01(t/letter.start), u=EnterEase(raw);
+    const from=letter.entryFrom, target=letter.firstPoint;
+    const mid={x:(from.x+target.x)/2 + (letter.ch==='o'?-18:12), y:(from.y+target.y)/2 + (letter.ch==='a'?16:-8)};
+    const v=1-u;
+    return { pos:{x:v*v*from.x+2*v*u*mid.x+u*u*target.x, y:v*v*from.y+2*v*u*mid.y+u*u*target.y},
+             alpha:smooth01(t/80), scale:1, rotation:-10*(1-u), height:36 };
+  }
+  if(t <= letter.endMs){
+    let prev=null;
+    for(let idx=0; idx<letter.seq.length; idx++){
+      const item=letter.seq[idx];
+      if(t < item.startMs) continue;
+      const p=clamp01((t-item.startMs)/item.dur);
+      if(item.kind==='path'){
+        if(p<=1) return { pos:posAlong(item, DrawEase(p)), alpha:1, scale:1, rotation:0, height:36 };
+        prev=item.endPoint;
+      } else if(item.kind==='move'){
+        const from=prev || letter.firstPoint, to=nextPointAfter(letter, idx), u=DrawEase(p);
+        return { pos:{x:from.x+(to.x-from.x)*u, y:from.y+(to.y-from.y)*u}, alpha:1, scale:1, rotation:0, height:36 };
+      } else if(item.kind==='dot'){
+        return { pos:item.center, alpha:1, scale:1-0.16*Math.sin(Math.PI*p), rotation:0, height:36 };
+      }
+    }
+  }
+  // idle next to the letter until the merge starts
+  const bob=Math.sin((t-letter.endMs)/360)*1.6;
+  return { pos:{x:letter.lastPoint.x, y:letter.lastPoint.y+bob}, alpha:1, scale:1, rotation:0, height:36 };
+}
+
+// ---------- text metrics (computed once per frame setup; cheap & cached) ----------
+// Intro copy is taken verbatim from upstream Yuling's enter-app screen (folia-xinxin 0.5.86).
+const INTRO_TEXT = '每一首歌，都有落脚的地方。';
+const BULLET_TEXTS = [
+  '本地与在线曲库，收在同一个书架',
+  '逐字歌词，跟着你唱到哪里',
+  '队列可回溯，下载可批量，听歌有统计',
+];
+const BULLET_ACCENTS = [COLORS.l, COLORS.i, COLORS.a];
+const FOOTNOTE_TEXT = '没有网络，岛上也有歌。';
+const ENTER_TEXT = '进入 app';
+const introFont = () => `600 ${16*dpUnit}px system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif`;
+const bulletFont = () => `500 ${13*dpUnit}px system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif`;
+const footnoteFont = () => `500 ${12*dpUnit}px system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif`;
+const enterFont = () => `700 ${17*dpUnit}px system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif`;
+let introW = 0, bulletRows = [], footnoteW = 0, enterW = 0, buttonGeom = null;
+const BULLET_TOP = 486, BULLET_STEP = 32, FOOTNOTE_Y = 762;
+const ROW0_START = 760, ROW0_DUR = 260, ROW_MOVE = 50;
+const ROW1_START = ROW0_START + ROW0_DUR + ROW_MOVE;   // 1070
+const ROW1_DUR = 240;
+const ROW2_START = ROW1_START + ROW1_DUR + ROW_MOVE;   // 1360
+const ROW2_DUR = 300;
+const ROWS_END = ROW2_START + ROW2_DUR;                // 1660
+const INTRO_WRITE_START = 620, INTRO_WRITE_DUR = 500, INTRO_WRITE_END = 1120;
+const FOOTNOTE_START = 1560, FOOTNOTE_DUR = 180;
+function computeMetrics(){
+  ctx.save();
+  ctx.letterSpacing='0.4px';
+  ctx.font=introFont(); introW=ctx.measureText(INTRO_TEXT).width;
+  ctx.font=bulletFont(); ctx.letterSpacing='0.2px';
+  const dotR=2.6*dpUnit, gap=8*dpUnit, step=BULLET_STEP*dpUnit;
+  const bw=BULLET_TEXTS.map(t=>ctx.measureText(t).width);
+  const maxW=Math.max(...bw);
+  const left=cx-(maxW+dotR*2+gap)/2;
+  const textX=left+dotR*2+gap;
+  bulletRows=bw.map((w,i)=>({
+    index:i, textWidth:w, left:textX, width:w, dotX:left+dotR, dotR,
+    centerY:mapY(BULLET_TOP+i*BULLET_STEP),
+  }));
+  ctx.font=footnoteFont(); ctx.letterSpacing='0.2px'; footnoteW=ctx.measureText(FOOTNOTE_TEXT).width;
+  ctx.font=enterFont(); ctx.letterSpacing='0.3px'; enterW=ctx.measureText(ENTER_TEXT).width;
+  const bwBtn=BUTTON_W*dpUnit, bh=BUTTON_H*dpUnit;
+  const bx=cx-bwBtn/2, by=mapY(BUTTON_TOP);
+  buttonGeom={left:bx, top:by, width:bwBtn, height:bh, r:bh/2, cx:cx, cy:by+bh/2};
+  ctx.restore();
+}
+computeMetrics();
+
+// ---------- mock home screen ----------
+function drawMiniF(x,y,w,h){
+  const sc=w/250, colors=[['#FF4D4F','#FF7F3A'],['#FFC21A','#FFA51F'],['#18D2D2','#2A7DFF'],['#8066FF','#BD73FF']];
+  const rel=[[0,0,88,156],[100,0,150,84],[0,168,200,80],[0,260,88,80]];
+  rel.forEach((b,i)=>{
+    const bx=x+b[0]*sc, by=y+b[1]*sc, bw=b[2]*sc, bh=b[3]*sc;
+    const g=ctx.createLinearGradient(0,by,0,by+bh); g.addColorStop(0,colors[i][0]); g.addColorStop(1,colors[i][1]);
+    ctx.fillStyle=g; ctx.fill(rr(bx,by,bw,bh,Math.max(3,10*sc)));
+  });
+}
+function drawMockApp(){
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#EFF4FF'); g.addColorStop(0.52,'#F7F9FF'); g.addColorStop(1,'#E6EEFF');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  const g1=ctx.createRadialGradient(350,80,0,350,80,260); g1.addColorStop(0,'rgba(98,150,255,.38)'); g1.addColorStop(1,'rgba(98,150,255,0)');
+  ctx.fillStyle=g1; ctx.fillRect(0,0,W,420);
+  const g2=ctx.createRadialGradient(20,620,0,20,620,260); g2.addColorStop(0,'rgba(150,108,255,.22)'); g2.addColorStop(1,'rgba(150,108,255,0)');
+  ctx.fillStyle=g2; ctx.fillRect(0,360,W,H-360);
+  ctx.fillStyle='#1B2440'; ctx.font='600 12px system-ui,-apple-system,sans-serif'; ctx.textBaseline='middle';
+  ctx.fillText('21:36', 24, 24);
+  ctx.fillStyle='rgba(27,36,64,.75)'; ctx.textAlign='right'; ctx.fillText('5G  ▮▮▮', 366, 24); ctx.textAlign='left';
+  ctx.fillStyle='#7A86A6'; ctx.font='500 12px system-ui,-apple-system,sans-serif'; ctx.fillText('本地音乐', 24, 74);
+  ctx.fillStyle='#131B33'; ctx.font='700 27px system-ui,-apple-system,sans-serif'; ctx.fillText('folia-xinxin', 24, 102);
+  ctx.fillStyle='#7A86A6'; ctx.font='400 12px system-ui,-apple-system,sans-serif'; ctx.fillText('晚上好，听点喜欢的', 24, 126);
+  ctx.fillStyle='rgba(255,255,255,.82)'; ctx.strokeStyle='rgba(140,158,200,.22)'; ctx.lineWidth=1;
+  const sp=rr(24,146,342,42,21); ctx.fill(sp); ctx.stroke(sp);
+  ctx.fillStyle='#8D98B3'; ctx.font='400 13px system-ui,-apple-system,sans-serif'; ctx.fillText('搜索歌曲、歌手、专辑', 58, 167);
+  ctx.strokeStyle='#6F7C9A'; ctx.lineWidth=1.6; ctx.beginPath(); ctx.arc(41,165,5.2,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(45,169); ctx.lineTo(49,173); ctx.stroke();
+  const hero=rr(24,208,342,168,26);
+  const hg=ctx.createLinearGradient(24,208,366,376); hg.addColorStop(0,'#2E6BFF'); hg.addColorStop(0.55,'#5D6BFF'); hg.addColorStop(1,'#9A6BFF');
+  ctx.fillStyle=hg; ctx.fill(hero);
+  ctx.save(); ctx.clip(hero);
+  const hl=ctx.createRadialGradient(330,210,0,330,210,220); hl.addColorStop(0,'rgba(255,255,255,.34)'); hl.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=hl; ctx.fillRect(24,208,342,168);
+  ctx.fillStyle='rgba(255,255,255,.14)'; ctx.beginPath(); ctx.arc(322,352,92,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+  drawMiniF(52,234,42,57);
+  ctx.fillStyle='#FFFFFF'; ctx.font='700 21px system-ui,-apple-system,sans-serif'; ctx.fillText('继续播放', 116, 264);
+  ctx.fillStyle='rgba(255,255,255,.82)'; ctx.font='400 12px system-ui,-apple-system,sans-serif'; ctx.fillText('上次听到 · 夜间歌单', 116, 287);
+  ctx.fillStyle='rgba(255,255,255,.94)'; ctx.fill(rr(116,310,92,34,17));
+  ctx.fillStyle='#3D5BFF'; ctx.font='600 12px system-ui,-apple-system,sans-serif'; ctx.fillText('▶  播放', 142, 327);
+  ctx.fillStyle='#18213B'; ctx.font='700 16px system-ui,-apple-system,sans-serif'; ctx.fillText('最近添加', 24, 412);
+  ctx.fillStyle='#2E6BFF'; ctx.font='500 12px system-ui,-apple-system,sans-serif'; ctx.fillText('全部  ›', 326, 412);
+  const cards=[['#FF8A5B','#FFD16B','心跳频率'],['#38D9C0','#2E86FF','海风与雾'],['#A58BFF','#F19BFF','月光慢板']];
+  cards.forEach((c,i)=>{
+    const x=24+i*117, y=438, s=108;
+    const cg=ctx.createLinearGradient(x,y,x+s,y+s); cg.addColorStop(0,c[0]); cg.addColorStop(1,c[1]);
+    ctx.fillStyle=cg; ctx.fill(rr(x,y,s,s,20));
+    ctx.fillStyle='rgba(255,255,255,.24)'; ctx.beginPath(); ctx.arc(x+s*0.68,y+s*0.35,s*0.22,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#1A233D'; ctx.font='600 12px system-ui,-apple-system,sans-serif'; ctx.fillText(c[2], x+2, y+s+23);
+    ctx.fillStyle='#8A95AF'; ctx.font='400 10px system-ui,-apple-system,sans-serif'; ctx.fillText('歌单 · 12 首', x+2, y+s+41);
+  });
+  const tracks=[['蓝色清晨','Aurora','3:42'],['晚风来信','Mori','4:08'],['星河漫游','Kite','3:16']];
+  tracks.forEach((tr,i)=>{
+    const y=620+i*54;
+    ctx.fillStyle='rgba(255,255,255,.72)'; ctx.fill(rr(24,y,342,46,15));
+    const tg=ctx.createLinearGradient(34,y+8,64,y+38); tg.addColorStop(0,['#FF9B6B','#55D6C2','#9C8CFF'][i]); tg.addColorStop(1,['#FFD074','#368DFF','#F2A2FF'][i]);
+    ctx.fillStyle=tg; ctx.fill(rr(34,y+8,30,30,9));
+    ctx.fillStyle='#1A233D'; ctx.font='600 13px system-ui,-apple-system,sans-serif'; ctx.fillText(tr[0], 76, y+19);
+    ctx.fillStyle='#8A95AF'; ctx.font='400 10px system-ui,-apple-system,sans-serif'; ctx.fillText(tr[1], 76, y+35);
+    ctx.fillStyle='#8A95AF'; ctx.font='400 11px system-ui,-apple-system,sans-serif'; ctx.textAlign='right'; ctx.fillText(tr[2], 350, y+23); ctx.textAlign='left';
+  });
+  const dock=rr(20,764,350,58,24); ctx.fillStyle='rgba(19,27,48,.92)'; ctx.fill(dock);
+  ctx.fillStyle='#5D6BFF'; ctx.fill(rr(34,776,34,34,11));
+  ctx.fillStyle='#FFFFFF'; ctx.font='600 12px system-ui,-apple-system,sans-serif'; ctx.fillText('现在播放', 80, 784);
+  ctx.fillStyle='rgba(255,255,255,.62)'; ctx.font='400 10px system-ui,-apple-system,sans-serif'; ctx.fillText('folia-xinxin · 本地音乐', 80, 802);
+  ctx.fillStyle='#FFFFFF'; ctx.font='700 18px system-ui,-apple-system,sans-serif'; ctx.textAlign='center'; ctx.fillText('⏸', 342, 794); ctx.textAlign='left';
+}
+
+// ---------- yellow / cyan writing cursors (screen coordinates) ----------
+function yellowCursorFrame(t){
+  const baselineY=mapY(INTRO_BASELINE);
+  const introX=cx-introW/2;
+  const midY=baselineY-6*dpUnit;
+  const enterFrom={x:introX-78*dpUnit, y:midY-46*dpUnit};
+  if(t < INTRO_WRITE_START){
+    const raw=clamp01((t-260)/360), u=EnterEase(raw);
+    const ctrl={x:(enterFrom.x+introX)/2-8*dpUnit, y:(enterFrom.y+midY)/2-14*dpUnit};
+    const v=1-u;
+    return { pos:{x:v*v*enterFrom.x+2*v*u*ctrl.x+u*u*introX, y:v*v*enterFrom.y+2*v*u*ctrl.y+u*u*midY}, alpha:smooth01((t-260)/80), scale:1, rotation:-10*(1-u) };
+  }
+  const writeU=DrawEase(clamp01((t-INTRO_WRITE_START)/INTRO_WRITE_DUR));
+  if(t < INTRO_WRITE_END){
+    return { pos:{x:introX+introW*writeU, y:midY}, alpha:1, scale:1, rotation:0 };
+  }
+  const restX=introX+introW;
+  const bob=Math.sin((t-INTRO_WRITE_END)/360)*1.4*dpUnit;
+  return { pos:{x:restX, y:midY+bob}, alpha:1, scale:1, rotation:0 };
+}
+function bulletRowU(i,t){
+  if(i===0) return clamp01((t-ROW0_START)/ROW0_DUR);
+  if(i===1) return clamp01((t-ROW1_START)/ROW1_DUR);
+  return clamp01((t-ROW2_START)/ROW2_DUR);
+}
+function cyanCursorFrame(t){
+  const r0=bulletRows[0], r1=bulletRows[1], r2=bulletRows[2];
+  if(t < ROW0_START){
+    const raw=clamp01((t-300)/460), u=EnterEase(raw);
+    const from={x:W+46*dpUnit, y:r0.centerY-56*dpUnit};
+    const ctrl={x:W-30*dpUnit, y:r0.centerY-20*dpUnit};
+    const v=1-u;
+    return { pos:{x:v*v*from.x+2*v*u*ctrl.x+u*u*r0.left, y:v*v*from.y+2*v*u*ctrl.y+u*u*r0.centerY}, alpha:smooth01((t-300)/80), scale:1, rotation:-10*(1-u) };
+  }
+  if(t < ROW0_START+ROW0_DUR){
+    return { pos:{x:r0.left+r0.width*DrawEase(bulletRowU(0,t)), y:r0.centerY}, alpha:1, scale:1, rotation:0 };
+  }
+  if(t < ROW1_START){
+    const v=DrawEase(clamp01((t-(ROW0_START+ROW0_DUR))/ROW_MOVE));
+    const e0={x:r0.left+r0.width, y:r0.centerY};
+    return { pos:{x:e0.x+(r1.left-e0.x)*v, y:e0.y+(r1.centerY-e0.y)*v-Math.sin(Math.PI*v)*5*dpUnit}, alpha:1, scale:1, rotation:0 };
+  }
+  if(t < ROW1_START+ROW1_DUR){
+    return { pos:{x:r1.left+r1.width*DrawEase(bulletRowU(1,t)), y:r1.centerY}, alpha:1, scale:1, rotation:0 };
+  }
+  if(t < ROW2_START){
+    const v=DrawEase(clamp01((t-(ROW1_START+ROW1_DUR))/ROW_MOVE));
+    const e1={x:r1.left+r1.width, y:r1.centerY};
+    return { pos:{x:e1.x+(r2.left-e1.x)*v, y:e1.y+(r2.centerY-e1.y)*v-Math.sin(Math.PI*v)*5*dpUnit}, alpha:1, scale:1, rotation:0 };
+  }
+  if(t < ROWS_END){
+    return { pos:{x:r2.left+r2.width*DrawEase(bulletRowU(2,t)), y:r2.centerY}, alpha:1, scale:1, rotation:0 };
+  }
+  const bob=Math.sin((t-ROWS_END)/360)*1.4*dpUnit;
+  return { pos:{x:r2.left+r2.width, y:r2.centerY+bob}, alpha:1, scale:1, rotation:0 };
+}
+
+// ---------- merge + rainbow cursor ----------
+const MERGE_START=1800, RAINBOW_POP=2125, RAINBOW_GLIDE=2230, GLIDE_END=2390;
+function wordCursorStartScreen(letter){
+  const s=mapPt(letter.lastPoint);
+  return {x:s.x, y:s.y, height:36, color:letter.color};
+}
+function buildCursorSeeds(){
+  const seeds=[];
+  LETTERS.forEach((l,i)=>seeds.push({start:wordCursorStartScreen(l), height:36, color:l.color, idx:i}));
+  const yf=yellowCursorFrame(MERGE_START);
+  seeds.push({start:{x:yf.pos.x, y:yf.pos.y}, height:30, color:COLORS.y, idx:5});
+  const cf=cyanCursorFrame(MERGE_START);
+  seeds.push({start:{x:cf.pos.x, y:cf.pos.y}, height:30, color:COLORS.c, idx:6});
+  return seeds;
+}
+const CURSOR_SEEDS=buildCursorSeeds();
+const mergePoint=mapPt(MERGE_DESIGN);
+const clickPoint=mapPt(CLICK_DESIGN);
+function mergePath(seed, u){
+  const p0=seed.start, p3=mergePoint;
+  const dx=p3.x-p0.x, dy=p3.y-p0.y, len=Math.hypot(dx,dy)||1;
+  const side=(seed.idx%2===0?1:-1);
+  const off=(26+seed.idx*3)*dpUnit*side;
+  const ctrl={x:(p0.x+p3.x)/2 - dy/len*off, y:(p0.y+p3.y)/2 + dx/len*off};
+  const v=1-u;
+  return {x:v*v*p0.x+2*v*u*ctrl.x+u*u*p3.x, y:v*v*p0.y+2*v*u*ctrl.y+u*u*p3.y};
+}
+function rainbowCursorPos(t){
+  const glideU=EnterEase(clamp01((t-RAINBOW_GLIDE)/(GLIDE_END-RAINBOW_GLIDE)));
+  const ctrl={x:mergePoint.x+26*dpUnit, y:mergePoint.y+30*dpUnit};
+  const v=1-glideU;
+  return {x:v*v*mergePoint.x+2*v*glideU*ctrl.x+glideU*glideU*clickPoint.x,
+          y:v*v*mergePoint.y+2*v*glideU*ctrl.y+glideU*glideU*clickPoint.y};
+}
+
+function render(t){
+  drawMockApp();
+
+  const revealRaw=clamp01((t-2470)/500);
+  const reveal=RevealEase(revealRaw);
+  const maxR=Math.hypot(Math.max(clickPoint.x, W-clickPoint.x), Math.max(clickPoint.y, H-clickPoint.y)) + 28*dpUnit;
+  const revealR=maxR*reveal;
+
+  const press=Math.max(0, smooth01((t-2405)/43) - smooth01((t-2455)/55));
+  const ripple=clamp01((t-2435)/420);
+  const btnScale=1-0.035*press;
+
+  // Stage path: full screen minus the iris hole opened from the click point.
+  const stage=new Path2D();
+  stage.rect(0,0,W,H);
+  if(revealRaw>0){
+    stage.moveTo(clickPoint.x+Math.max(0.5,revealR), clickPoint.y);
+    stage.arc(clickPoint.x, clickPoint.y, Math.max(0.5,revealR), 0, Math.PI*2, true);
+  }
+  const bg=ctx.createRadialGradient(W*0.30,H*0.26,0,W*0.30,H*0.26,Math.max(W,H)*0.92);
+  bg.addColorStop(0,'#DDF4FF'); bg.addColorStop(0.55,'#BDE4FF'); bg.addColorStop(1,'#9FD2FF');
+  ctx.save();
+  ctx.fillStyle=bg; ctx.fill(stage,'evenodd');
+  if(revealRaw>0 && revealRaw<1){
+    ctx.strokeStyle=`rgba(255,255,255,${0.35*(1-revealRaw)})`; ctx.lineWidth=2*dpUnit;
+    ctx.beginPath(); ctx.arc(clickPoint.x, clickPoint.y, revealR, 0, Math.PI*2); ctx.stroke();
+  }
+  ctx.clip(stage,'evenodd');
+
+  // soft halo behind the word
+  const glowT=smooth01((t-250)/800);
+  const glow=ctx.createRadialGradient(mapX(195),mapY(322),0,mapX(195),mapY(322),235*dpUnit);
+  glow.addColorStop(0,`rgba(255,255,255,${0.30*glowT})`); glow.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=glow; ctx.fillRect(0,0,W,H);
+
+  // ---------------- word "folia" ----------------
+  const popT=clamp01((t-1050)/230);
+  const wordPop=1+0.035*Math.sin(Math.PI*popT);
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.scale(wordPx*wordPop, wordPx*wordPop);
+  ctx.translate(-DESIGN_CX,-DESIGN_CY);
+
+  for(const letter of LETTERS){
+    for(const item of letter.seq){
+      if(item.kind==='path'){
+        const u=clamp01((t-item.startMs)/item.dur);
+        if(u>0) drawPartialStroke(item, DrawEase(u), letter.color);
+      } else if(item.kind==='dot'){
+        const u=clamp01((t-item.startMs)/item.dur);
+        if(u>0){
+          const s=easeOutBack(u), c=item.center;
+          ctx.fillStyle=letter.color; ctx.beginPath(); ctx.arc(c.x,c.y,item.r*s,0,Math.PI*2); ctx.fill();
+          if(u<1){ ctx.strokeStyle=`rgba(255,255,255,${0.55*(1-u)})`; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(c.x,c.y,item.r*s+6+8*u,0,Math.PI*2); ctx.stroke(); }
+        }
+      }
+    }
+  }
+  const periodP=clamp01((t-1035)/190);
+  if(periodP>0){
+    const s=easeOutBack(periodP), px=WORD_LEFT+WORD_WIDTH+PERIOD_GAP, py=BASE_Y-PERIOD;
+    const sz=PERIOD*s;
+    ctx.fillStyle=COLORS.f; ctx.fill(rr(px+(PERIOD-sz)/2, py+(PERIOD-sz)/2+1.5, sz, sz, sz*0.30));
+  }
+  const burst=clamp01((t-1065)/450);
+  if(burst>0 && burst<1){
+    const e=easeOutCubic(burst);
+    const dots=[
+      {x:WORD_LEFT+20,y:TOP_Y+30,dx:-28,dy:-44,c:COLORS.f,r:4},
+      {x:WORD_LEFT+105,y:TOP_Y-6,dx:6,dy:-52,c:COLORS.o,r:4.5},
+      {x:WORD_LEFT+160,y:TOP_Y+60,dx:-22,dy:38,c:COLORS.l,r:3.5},
+      {x:WORD_LEFT+228,y:TOP_Y+8,dx:26,dy:-40,c:COLORS.i,r:4},
+      {x:WORD_LEFT+282,y:BASE_Y-40,dx:42,dy:-18,c:COLORS.a,r:4.5},
+    ];
+    for(const d of dots){
+      ctx.save(); ctx.globalAlpha=1-burst; ctx.fillStyle=d.c;
+      ctx.beginPath(); ctx.arc(d.x+d.dx*e, d.y+d.dy*e+22*burst*burst, d.r*(0.6+0.4*(1-burst)), 0, Math.PI*2); ctx.fill(); ctx.restore();
+    }
+  }
+  if(t < MERGE_START){
+    for(const letter of LETTERS){
+      const st=evalWordCursor(letter,t);
+      drawPointerDesign(st.pos, st.height, letter.color, st.scale, st.rotation, st.alpha);
+    }
+  }
+  ctx.restore();
+
+  // ---------------- subtitle (written by yellow cursor) ----------------
+  const introX=cx-introW/2, introBaselineY=mapY(INTRO_BASELINE), introTopY=introBaselineY-16*dpUnit;
+  const introU=clamp01((t-INTRO_WRITE_START)/INTRO_WRITE_DUR);
+  if(introU>0){
+    const writeU=DrawEase(introU);
+    // highlighter underline
+    const ux=introX-3*dpUnit;
+    const uw=(introW*writeU)+4*dpUnit;
+    ctx.fillStyle='rgba(255,194,26,0.62)';
+    ctx.fill(rr(ux, introBaselineY+4*dpUnit, Math.max(0,uw), 5*dpUnit, 2.5*dpUnit));
+    // text reveal behind the cursor
+    ctx.save();
+    ctx.beginPath(); ctx.rect(introX-2, introTopY-5*dpUnit, introW*writeU+4*dpUnit, 30*dpUnit); ctx.clip();
+    ctx.font=introFont(); ctx.letterSpacing='0.4px'; ctx.textBaseline='alphabetic'; ctx.textAlign='left';
+    ctx.fillStyle=NAVY; ctx.fillText(INTRO_TEXT, introX, introBaselineY);
+    ctx.restore();
+  }
+  const yc=yellowCursorFrame(t);
+  if(t < MERGE_START){
+    drawPointerDesign(yc.pos, 30, COLORS.y, yc.scale, yc.rotation, yc.alpha, null, dpUnit);
+  }
+
+  // ---------------- three upstream intro points (written by cyan cursor) ----------------
+  ctx.save();
+  ctx.font=bulletFont(); ctx.letterSpacing='0.2px'; ctx.textBaseline='middle'; ctx.textAlign='left';
+  bulletRows.forEach((row,i)=>{
+    const rawU=bulletRowU(i,t);
+    if(rawU<=0) return;
+    // colored bullet pops as the pen touches the line
+    const dp=clamp01(rawU/0.35);
+    if(dp>0){
+      const ds=easeOutBack(dp), da=smooth01(dp*1.5);
+      ctx.save(); ctx.globalAlpha=da; ctx.fillStyle=BULLET_ACCENTS[i];
+      ctx.beginPath(); ctx.arc(row.dotX, row.centerY, row.dotR*ds, 0, Math.PI*2); ctx.fill();
+      ctx.restore();
+    }
+    // line reveal behind the cursor
+    const u=DrawEase(rawU);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(row.left-2, row.centerY-15*dpUnit, row.width*u+4*dpUnit, 30*dpUnit); ctx.clip();
+    ctx.fillStyle=NAVY; ctx.fillText(BULLET_TEXTS[i], row.left, row.centerY+0.5*dpUnit);
+    ctx.restore();
+  });
+  ctx.restore();
+  if(t < MERGE_START){
+    const cc=cyanCursorFrame(t);
+    drawPointerDesign(cc.pos, 30, COLORS.c, cc.scale, cc.rotation, cc.alpha, null, dpUnit);
+  }
+
+  // ---------------- upstream footnote under the button ----------------
+  const footnoteP=clamp01((t-FOOTNOTE_START)/FOOTNOTE_DUR);
+  if(footnoteP>0){
+    const fa=smooth01(footnoteP);
+    const rise=(1-easeOutCubic(footnoteP))*6*dpUnit;
+    ctx.save(); ctx.globalAlpha=0.62*fa; ctx.fillStyle=NAVY;
+    ctx.font=footnoteFont(); ctx.letterSpacing='0.2px'; ctx.textBaseline='middle'; ctx.textAlign='center';
+    ctx.fillText(FOOTNOTE_TEXT, cx, mapY(FOOTNOTE_Y)+0.5*dpUnit+rise);
+    ctx.restore();
+  }
+
+  // ---------------- rainbow "进入 app" button ----------------
+  const b=buttonGeom;
+  ctx.save();
+  ctx.translate(b.cx, b.cy); ctx.scale(btnScale, btnScale); ctx.translate(-b.cx, -b.cy);
+  // invitation ring once the rainbow cursor has formed
+  const invite=smooth01((t-2110)/220)*(1-press);
+  if(invite>0.01){
+    ctx.save();
+    ctx.globalAlpha=0.34*invite;
+    ctx.strokeStyle='#FFFFFF'; ctx.lineWidth=2*dpUnit;
+    ctx.stroke(rr(b.left-4*dpUnit, b.top-4*dpUnit, b.width+8*dpUnit, b.height+8*dpUnit, b.r+4*dpUnit));
+    ctx.restore();
+  }
+  // soft shadow
+  ctx.fillStyle='rgba(18,46,92,0.20)';
+  ctx.fill(rr(b.left, b.top+6*dpUnit, b.width, b.height, b.r));
+  // rainbow pill
+  const btnGrad=ctx.createLinearGradient(b.left, b.top, b.left+b.width, b.top);
+  RAINBOW.forEach((c,i)=>btnGrad.addColorStop(i/(RAINBOW.length-1), c));
+  ctx.fillStyle=btnGrad; ctx.fill(rr(b.left, b.top, b.width, b.height, b.r));
+  // top gloss
+  ctx.save(); ctx.clip(rr(b.left,b.top,b.width,b.height,b.r));
+  const gloss=ctx.createLinearGradient(0,b.top,0,b.top+b.height*0.55);
+  gloss.addColorStop(0,'rgba(255,255,255,0.28)'); gloss.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=gloss; ctx.fillRect(b.left,b.top,b.width,b.height*0.55);
+  ctx.restore();
+  // label + arrow
+  ctx.font=enterFont(); ctx.letterSpacing='0.3px'; ctx.textBaseline='middle'; ctx.textAlign='left';
+  const arrowW=6.5*dpUnit, gap=8*dpUnit;
+  const groupW=enterW+gap+arrowW;
+  const tx=b.cx-groupW/2, ty=b.cy+0.5*dpUnit;
+  ctx.fillStyle='#14254F'; ctx.fillText(ENTER_TEXT, tx, ty);
+  const ax=tx+enterW+gap+1*dpUnit, ay=b.cy;
+  ctx.strokeStyle='#14254F'; ctx.lineWidth=2.4*dpUnit; ctx.lineCap='round'; ctx.lineJoin='round';
+  ctx.beginPath(); ctx.moveTo(ax, ay-5.5*dpUnit); ctx.lineTo(ax+5.5*dpUnit, ay); ctx.lineTo(ax, ay+5.5*dpUnit); ctx.stroke();
+  ctx.restore();
+
+  // press flash + ring on the button
+  if(press>0.02){
+    ctx.fillStyle=`rgba(255,255,255,${0.25*press})`;
+    ctx.beginPath(); ctx.arc(clickPoint.x, clickPoint.y, 14*dpUnit*(0.6+0.4*press), 0, Math.PI*2); ctx.fill();
+  }
+  if(ripple>0 && ripple<1){
+    const rrP=easeOutCubic(ripple);
+    ctx.strokeStyle=`rgba(255,255,255,${0.7*(1-ripple)})`;
+    ctx.lineWidth=Math.max(0.4, 1-ripple*0.5)*2.4*dpUnit;
+    ctx.beginPath(); ctx.arc(clickPoint.x, clickPoint.y, (8+62*rrP)*dpUnit, 0, Math.PI*2); ctx.stroke();
+  }
+
+  // ---------------- merge into one rainbow cursor ----------------
+  if(t >= MERGE_START){
+    for(const seed of CURSOR_SEEDS){
+      const delay=seed.idx*10;
+      const raw=clamp01((t-(MERGE_START+delay))/310);
+      if(raw<=0) continue;
+      const u=EnterEase(raw);
+      const pos=mergePath(seed,u);
+      const arrival=MERGE_START+delay+310;
+      const alpha=1-clamp01((t-arrival)/80);
+      if(alpha<=0.001) continue;
+      // rainbow light trail streaming into the merge point
+      const trailU=Math.max(0, u-0.34);
+      const pA=mergePath(seed, trailU);
+      ctx.save();
+      ctx.strokeStyle=seed.color; ctx.globalAlpha=0.50*(1-raw*0.55)*alpha;
+      ctx.lineWidth=3.4*dpUnit; ctx.lineCap='round';
+      ctx.beginPath(); ctx.moveTo(pA.x,pA.y); ctx.lineTo(pos.x,pos.y); ctx.stroke();
+      ctx.restore();
+      drawPointerDesign(pos, seed.height, seed.color, 1-0.1*raw, 0, alpha, null, dpUnit);
+    }
+    const popRaw=clamp01((t-RAINBOW_POP)/170);
+    if(popRaw>0){
+      const popS=easeOutBack(popRaw);
+      const popAlpha=smooth01(popRaw*2);
+      // merge burst ring
+      if(popRaw<1){
+        const ringP=easeOutCubic(popRaw);
+        ctx.strokeStyle=`rgba(255,255,255,${0.65*(1-popRaw)})`;
+        ctx.lineWidth=2.2*dpUnit;
+        ctx.beginPath(); ctx.arc(mergePoint.x, mergePoint.y, (8+44*ringP)*dpUnit, 0, Math.PI*2); ctx.stroke();
+      }
+      const pos = t > RAINBOW_GLIDE ? rainbowCursorPos(t) : mergePoint;
+      const rcScale=(0.42+0.58*popS)*(1-0.15*press);
+      drawPointerDesign(pos, 46, null, rcScale, 0, popAlpha, true, dpUnit);
+    }
+  }
+
+  ctx.restore();
+}
+
+const params = new URLSearchParams(location.search);
+window.renderAt = ms => { ctx.clearRect(0,0,W,H); render(Math.max(0, Math.min(SPLASH_MS, ms))); };
+if(params.has('t')){
+  window.renderAt(parseFloat(params.get('t')));
+} else {
+  let start = performance.now();
+  function loop(now){
+    const elapsed = (now - start) % (SPLASH_MS + 900);
+    window.renderAt(Math.min(elapsed, SPLASH_MS));
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
@@ -207,8 +209,10 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
     val dark=FoliaApp.from(context).displaySettings.dark(androidx.compose.foundation.isSystemInDarkTheme())
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    DisposableEffect(dark, landscape, resumeEpoch) {
-        (context as? ComponentActivity)?.configureSystemBars(dark, landscape)
+    var splashVisible by rememberSaveable { mutableStateOf(true) }
+    DisposableEffect(dark, landscape, resumeEpoch, splashVisible) {
+        // The launch stage is always light sky-blue, so use dark status-bar icons until it clears.
+        (context as? ComponentActivity)?.configureSystemBars(if (splashVisible) false else dark, landscape)
         onDispose { }
     }
     var notificationsGranted by remember { mutableStateOf(notificationsGranted(context)) }
@@ -219,7 +223,7 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
         notificationsGranted = notificationsGranted(context)
     }
     val app = FoliaApp.from(context)
-    // 启动后直接进入主界面，不再播放带图标飞入/回弹的欢迎动画。
+    // 冷启动先播放彩虹多光标写 folia 与上游首启页介绍，并点击彩虹按钮的入场动画，结束后再露出已经准备好的主界面。
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val initialShell = remember(bridge) { idleShell(bridge) }
     val shell by produceState(initialValue = initialShell, bridge, lifecycle) {
@@ -294,9 +298,11 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
             action { bridge.play() }
         }
     }
+    Box(Modifier.fillMaxSize()) {
     FoliaTheme(bridge,dark,shell.playback) {
     // 尚未选择过设备布局：进入 App 后弹出「手机 / 平板」选择；选定即持久化，可在设置里改。
     val profileSettings = app.displaySettings
+    if (!splashVisible) {
     if (profileSettings.deviceProfile.isBlank()) {
         DeviceProfileDialog(dark) { mode ->
             profileSettings.updateDeviceProfile(mode)
@@ -305,6 +311,7 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
     }
     // 首次进入 App（且在设备布局选完之后）展示一次去仓库点 Star 的引导。
     StarPromptHost(dark = dark, enabled = profileSettings.deviceProfile.isNotBlank())
+    }
     val playerFrost=rememberFrostBackdrop()
     val bubbleLyrics = rememberBubbleLyrics()
     val playerProgress=remember(route) { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -372,6 +379,10 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
 }
 
 }
+}
+    if (splashVisible) {
+        EnterSplash(onFinished = { splashVisible = false })
+    }
 }
 
 // The original immersive player and its transition remain available behind this switch.
