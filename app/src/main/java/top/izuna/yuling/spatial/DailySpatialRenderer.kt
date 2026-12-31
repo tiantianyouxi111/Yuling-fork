@@ -1,5 +1,7 @@
 package top.izuna.yuling.spatial
 
+import top.izuna.yuling.DiagLog
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -652,7 +654,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             if (w <= 0 || h <= 0 || pixels > 4_194_304L) throw IllegalStateException("invalid crop " + w + "x" + h)
             if (sceneFbo == 0) throw IllegalStateException("scene target missing")
             val prior = GLES30.glGetError()
-            if (prior != GLES30.GL_NO_ERROR) android.util.Log.w("DailyDust", "prior GL error 0x" + Integer.toHexString(prior))
+            if (prior != GLES30.GL_NO_ERROR) DiagLog.w("DailyDust", "prior GL error 0x" + Integer.toHexString(prior))
             job.color = renderTexture(w, h, false, false)
             job.fbo = framebuffer(job.color, 0)
             // Recompose the retained scene into a crop-sized target. This is the same final
@@ -670,7 +672,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             GLES30.glFlush()
             val error = GLES30.glGetError()
             if (error != GLES30.GL_NO_ERROR || job.fence == 0L) throw IllegalStateException("readback submit GL=0x" + Integer.toHexString(error))
-            android.util.Log.i("DailyDust", "capture submitted cell=" + job.cell + " size=" + w + "x" + h)
+            DiagLog.i("DailyDust", "capture submitted cell=" + job.cell + " size=" + w + "x" + h)
         }
         catch (failure:RuntimeException) {
             finishCapture(job, null, "readback-submit", failure)
@@ -726,7 +728,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                 bitmap = expanded
             }
             job.crop = job.displayCrop // Dust/caption consumers use physical View pixels.
-            android.util.Log.i("DailyDust", "capture ready cell=" + job.cell)
+            DiagLog.i("DailyDust", "capture ready cell=" + job.cell)
             finishCapture(job, bitmap, null, null)
         }
         catch (failure:RuntimeException) {
@@ -758,7 +760,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             GLES30.glDeleteTextures(1, intArrayOf(job.color), 0)
             job.color = 0
         }
-        if (failure != null && !failure.equals("cancelled") && !failure.equals("superseded")) android.util.Log.e("DailyDust", failure + " cell=" + job.cell, cause)
+        if (failure != null && !failure.equals("cancelled") && !failure.equals("superseded")) DiagLog.e("DailyDust", failure + " cell=" + job.cell, cause)
         main.post({ job.listener!!.onCaptured(bitmap, job.crop, job.snapshot, failure) })
     }
     private fun requestLast() {
@@ -985,7 +987,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         if (!hdrSurface && !openWindow(false)) throw IllegalStateException("ES3 surface unavailable")
         val hdr = hdrSurface
         main.post({ if (!closed && textureOwner === owner) listener!!.onHdrReady(hdr) })
-        android.util.Log.i("DailyHDR", if (hdrSurface) "FP16 scRGB output negotiated" else "SDR output fallback")
+        DiagLog.i("DailyHDR", if (hdrSurface) "FP16 scRGB output negotiated" else "SDR output fallback")
         EGL14.eglSwapInterval(display, 0) // No app-imposed swap cadence; the driver may apply its own constraints.
         val v = shader(GLES30.GL_VERTEX_SHADER, "shaders/daily_wall.vert")
         val f = shader(GLES30.GL_FRAGMENT_SHADER, "shaders/daily_wall.frag")
@@ -1911,7 +1913,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         java.util.Arrays.fill(blurTextures, 0)
     }
     private fun fail(failure:Throwable?) {
-        android.util.Log.e("DailySpatial", "Renderer failed", failure)
+        DiagLog.e("DailySpatial", "Renderer failed", failure)
         runCatching {
             val app = context?.applicationContext as? top.izuna.yuling.FoliaApp
             val detail = failure?.let { android.util.Log.getStackTraceString(it) } ?: "unknown renderer failure"

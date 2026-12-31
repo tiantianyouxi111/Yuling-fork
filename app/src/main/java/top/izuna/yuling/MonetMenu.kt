@@ -108,10 +108,15 @@ internal object LyricsStyleStore {
         }
         loaded = true
         if (style == normalized) return
+        val previous = style
         style = normalized
         context.applicationContext
             .getSharedPreferences("monet_lyrics", Context.MODE_PRIVATE)
             .edit().putString("lyricsStyle", normalized).apply()
+        DiagLog.i(
+            "FoliaLyrics",
+            "切换歌词样式: ${DiagLog.lyricStyleLabel(previous)}（$previous） -> ${DiagLog.lyricStyleLabel(normalized)}（$normalized）",
+        )
     }
 }
 
@@ -156,6 +161,7 @@ internal class MonetPreferences(context: Context) {
         if (rainbowPerChar == next) return
         rainbowPerChar = next
         store.edit().putBoolean("rainbowPerChar", next).apply()
+        DiagLog.i("FoliaLyrics", "彩虹歌词样式: ${if (next) "逐字彩虹" else "行行同色"}")
     }
 
     fun updatePerformanceFps(next: Int) {
@@ -167,6 +173,7 @@ internal class MonetPreferences(context: Context) {
         if (performanceFps == normalized) return
         performanceFps = normalized
         store.edit().putInt("performanceFps", normalized).apply()
+        DiagLog.i("FoliaLyrics", "歌词性能帧率上限: ${normalized}fps")
     }
 
     fun updateBackground(uri: String, kind: String) {
@@ -174,6 +181,7 @@ internal class MonetPreferences(context: Context) {
         backgroundUri = uri
         backgroundKind = kind
         store.edit().putString("backgroundUri", uri).putString("backgroundKind", kind).apply()
+        DiagLog.i("FoliaLyrics", "自定义歌词背景: ${if (kind == "video") "视频" else "图片"}")
         if (kind == "video") {
             BackgroundVideoOptimizer.warm(appContext, uri)
         } else {
@@ -188,6 +196,7 @@ internal class MonetPreferences(context: Context) {
         backgroundKind = ""
         BackgroundVideoOptimizer.cancel()
         store.edit().remove("backgroundUri").remove("backgroundKind").apply()
+        DiagLog.i("FoliaLyrics", "自定义歌词背景: 关闭")
     }
 
     /** 自定义已唱歌词色，存用户填的原文（`#RRGGBB` 之类）；空串表示跟主题。 */
@@ -219,6 +228,7 @@ internal class MonetPreferences(context: Context) {
         if (on == particleDrift) return
         particleDrift = on
         store.edit().putBoolean("particleDrift", on).apply()
+        DiagLog.i("FoliaLyrics", "歌词浮尘: ${if (on) "开" else "关"}")
     }
 
     private fun readNebbia(): NebbiaOptions = nebbiaDefaults.copy(
@@ -334,11 +344,16 @@ internal class MonetPreferences(context: Context) {
             lyricColorPending = clean
             store.edit().putString("lyricColorPending", clean).apply()
         }
+        DiagLog.i(
+            "FoliaLyrics",
+            "歌词颜色: ${if (active) "已唱" else "未唱"} = ${clean.ifBlank { "跟随主题" }}",
+        )
     }
 
     fun update(next: MonetOptions) {
         if (next == value) return
-        val previous = value.portraitPath
+        val old = value
+        val previous = old.portraitPath
         value = next
         store.edit().putFloat("fontScale", next.fontScale).putBoolean("keywords", next.keywordColoring)
             .putBoolean("rainbow", next.rainbowLyrics)
@@ -347,6 +362,21 @@ internal class MonetPreferences(context: Context) {
             .putBoolean("line", next.lineSpectrum).putBoolean("custom", next.useCustom)
             .putString("path", next.portraitPath).putFloat("offset", next.portraitOffset)
             .putBoolean("rainbowBars", next.rainbowBars).apply()
+        if (old.rainbowLyrics != next.rainbowLyrics) {
+            DiagLog.i("FoliaLyrics", "歌词颜色: ${if (next.rainbowLyrics) "彩虹" else "原版/关键词"}")
+        }
+        if (old.keywordColoring != next.keywordColoring) {
+            DiagLog.i("FoliaLyrics", "关键词着色: ${if (next.keywordColoring) "开" else "关"}")
+        }
+        if (old.showSpectrum != next.showSpectrum || old.lineSpectrum != next.lineSpectrum || old.rainbowBars != next.rainbowBars) {
+            DiagLog.i(
+                "FoliaLyrics",
+                "莫奈频谱: 显示=${next.showSpectrum} · 线条=${next.lineSpectrum} · 彩虹柱=${next.rainbowBars}",
+            )
+        }
+        if (old.useCustom != next.useCustom) {
+            DiagLog.i("FoliaLyrics", "自定义封面图: ${if (next.useCustom) "开" else "关"}")
+        }
         if (previous != next.portraitPath && previous.isNotEmpty()) {
             File(previous).takeIf { it.parentFile == folder }?.delete()
         }

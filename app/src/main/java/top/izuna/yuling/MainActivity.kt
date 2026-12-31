@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -84,6 +83,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagLog.i("FoliaUi", "MainActivity created")
         val bridge = FoliaApp.from(this).bridge
         RenderCompat.init(this)
         configureSystemBars(FoliaApp.from(this).displaySettings.dark(resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES))
@@ -136,8 +136,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        DiagLog.i("FoliaUi", "MainActivity resumed")
         val app = FoliaApp.from(this)
         app.inForeground = true
+        FramePacing.start(this)
         app.floatingLyrics?.sync()
         // 从“允许安装未知应用”设置页返回时，自动继续调起更新安装器。
         YulingUpdater.onHostResume(this)
@@ -149,8 +151,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        DiagLog.i("FoliaUi", "MainActivity paused")
         val app = FoliaApp.from(this)
         app.inForeground = false
+        FramePacing.stop()
         app.floatingLyrics?.sync()
     }
 
@@ -230,12 +234,25 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
         var tracks = withContext(Dispatchers.IO) { runCatching { bridge.tracks() }.getOrDefault(emptyList()) }
         var sawDone = false
         var lastLibRev = app.libraryRevision
+        var lastScanPhase: ScanPhase? = null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 val curLibRev = app.libraryRevision
                 val next = withContext(Dispatchers.IO) {
                     runCatching {
                         val scan = bridge.scanSnapshot()
+                        if (scan.phase != lastScanPhase) {
+                            val previous = lastScanPhase
+                            lastScanPhase = scan.phase
+                            if (scan.phase != ScanPhase.IDLE || previous != null) {
+                                DiagLog.i(
+                                    "FoliaLibrary",
+                                    "曲库扫描: ${previous?.name ?: "初始"} -> ${scan.phase.name}" +
+                                        " · seen=${scan.seen}/${scan.total} · dirs=${scan.dirsScanned}" +
+                                        if (scan.error.isNotBlank()) " · 错误=${scan.error}" else "",
+                                )
+                            }
+                        }
                         var loaded = tracks
                         if (curLibRev != lastLibRev) {
                             loaded = runCatching { bridge.tracks() }.getOrDefault(tracks)
@@ -258,8 +275,10 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
         }
     }
     var route by rememberSaveable { mutableStateOf("home") }
+    LaunchedEffect(route) { DiagLog.i("FoliaUi", "页面切换: $route") }
     val dockLeft = rememberSaveable { mutableStateOf(false) }
     var playerExpanded by rememberSaveable { mutableStateOf(!fullscreenMusicBarEnabled) }
+    LaunchedEffect(playerExpanded) { DiagLog.i("FoliaUi", "播放器面板: ${if (playerExpanded) "展开" else "收起"}") }
     val commandScope=rememberCoroutineScope()
     val commandLock=remember {Mutex()}
     var message by remember { mutableStateOf<String?>(null) }
@@ -270,11 +289,12 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
                 message=null;PlaybackService.requestRefresh()
             } catch(error: Exception) {
                 if(error is kotlinx.coroutines.CancellationException) throw error
-                Log.e("Folia","playback action failed",error);message=error.message?:error.javaClass.simpleName
+                DiagLog.e("Folia","playback action failed",error);message=error.message?:error.javaClass.simpleName
             }
         }
     }
     val playAt: (Int) -> Unit = { index ->
+        DiagLog.i("FoliaPlayback", "点击列表播放: index=$index")
         if (!AudioFocus.acquire(context, bridge)) {
             message = context.getString(R.string.focus_denied)
         } else {
@@ -284,7 +304,12 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
     }
     val toggle = {
         val current = shell.playback
-        if (current.state == TransportState.PLAYING || (current.loading && current.state != TransportState.PAUSED)) {
+        val currentlyPlaying = current.state == TransportState.PLAYING || (current.loading && current.state != TransportState.PAUSED)
+        DiagLog.i(
+            "FoliaPlayback",
+            "点击播放控制: ${if (currentlyPlaying) "暂停" else "播放"} · track=${current.title.ifBlank { "-" }}",
+        )
+        if (currentlyPlaying) {
             action {
                 PlaybackIntent.userPaused()
                 AudioFocus.clearResume()
@@ -342,6 +367,7 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
         preload = !fullscreenMusicBarEnabled && route == "home" && playerExpanded && !shell.playback.currentLyric.isNullOrBlank()) {
     when (route) {
         "search" -> SearchPage(bridge = bridge, onBack = { route = "home" }, onPlay = { tracks, index ->
+            DiagLog.i("FoliaSearch", "播放搜索页结果: index=$index · tracks=${tracks.size}")
             if (!AudioFocus.acquire(context, bridge)) {
                 message = context.getString(R.string.focus_denied)
             } else {
@@ -363,6 +389,7 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
             playerProgress=playerProgress,playerFootprint=playerFootprint,frost=playerFrost,screenCorner=screenCorner,
             onOpenSearch = { route = "search" },
             onPlay = { tracks, index ->
+                DiagLog.i("FoliaPlayback", "主页列表播放: index=$index · tracks=${tracks.size}")
                 if (!AudioFocus.acquire(context, bridge)) {
                     message = context.getString(R.string.focus_denied)
                 } else {

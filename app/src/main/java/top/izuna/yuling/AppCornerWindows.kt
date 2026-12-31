@@ -146,7 +146,10 @@ internal fun AppCornerWindows(bridge: FoliaBridge,playerInFront: Boolean,player:
     }
     LaunchedEffect(navigation.searchOpen) { if (navigation.searchOpen) requested = null }
     LaunchedEffect(requested) { if (requested != null) navigation.closeSearch() }
-    SideEffect {navigation.modalOpen=(owner!=null && !playerInFront) || navigation.searchOpen || app.lyricsSettingsOpen || app.cachedMusicSheetOpen}
+    SideEffect {
+        navigation.cornerSheetOpen = owner != null && !playerInFront
+        navigation.modalOpen = navigation.cornerSheetOpen || navigation.searchOpen || app.lyricsSettingsOpen || app.cachedMusicSheetOpen
+    }
     PinMusicBarSide(owner != null || requested != null || settingsPressed || navigation.searchOpen)
     BackHandler(owner!=null && !playerInFront){requested=null}
     CompositionLocalProvider(LocalCornerNavigation provides navigation) {

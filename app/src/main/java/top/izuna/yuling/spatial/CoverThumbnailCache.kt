@@ -1,9 +1,10 @@
 package top.izuna.yuling.spatial
 
+import top.izuna.yuling.DiagLog
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Log
 import java.io.File
 import java.security.MessageDigest
 
@@ -90,7 +91,7 @@ internal class CoverThumbnailCache(context: Context) {
             }
             bitmap
         } catch (error: Exception) {
-            Log.w("FoliaThumbnails", "Could not read a cached thumbnail", error)
+            DiagLog.w("FoliaThumbnails", "Could not read a cached thumbnail", error)
             file.delete()
             forget(index, name)
             null
@@ -117,7 +118,7 @@ internal class CoverThumbnailCache(context: Context) {
             index.bytes += size
             prune(index)
         } catch (error: Exception) {
-            Log.w("FoliaThumbnails", "Could not store a thumbnail", error)
+            DiagLog.w("FoliaThumbnails", "Could not store a thumbnail", error)
         } finally {
             temporary?.delete()
         }

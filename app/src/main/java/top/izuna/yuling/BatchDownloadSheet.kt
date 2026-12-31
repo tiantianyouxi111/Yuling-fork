@@ -311,6 +311,11 @@ internal fun BatchDownloadSheet(
                                 val picked = quality
                                 val app = FoliaApp.from(context)
                                 DownloadPreferences.setDefaultQuality(context, picked)
+                                DiagLog.i(
+                                    "FoliaDownload",
+                                    "批量下载: ${target.size} 首 · 来源=${active?.sourceLabel ?: "播放队列"}" +
+                                        " · 质量=$picked · 曲目=" + target.joinToString(" / ") { it.title }.take(240),
+                                )
                                 scope.launch {
                                     withContext(Dispatchers.IO) {
                                         var done = 0
@@ -323,6 +328,7 @@ internal fun BatchDownloadSheet(
                                             if (ok) done++ else failed++
                                             kotlinx.coroutines.delay(300)
                                         }
+                                        DiagLog.i("FoliaDownload", "批量下载结果: 成功=$done · 失败=$failed · 质量=$picked")
                                         withContext(Dispatchers.Main) {
                                             app.downloadVersion++
                                             Toast.makeText(

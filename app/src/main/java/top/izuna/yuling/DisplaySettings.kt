@@ -12,6 +12,7 @@ internal class DisplaySettings(context: Context) {
     fun setTheme(mode: String) {
         require(mode in setOf("system","light","dark"))
         themeMode=mode;store.edit().putString("theme-mode",mode).apply()
+        DiagLog.i("FoliaSettings", "主题模式: $mode")
         onFloatingLyricsChanged?.invoke()
     }
     var uiScalePercent by mutableIntStateOf(store.getInt("ui-scale-percent",100).coerceIn(75,160))
@@ -29,6 +30,7 @@ internal class DisplaySettings(context: Context) {
         if(liquidGlassEnabled==enabled) return
         liquidGlassEnabled=enabled
         store.edit().putBoolean("liquid-glass",enabled).apply()
+        DiagLog.i("FoliaSettings", "液态玻璃: ${if (enabled) "开" else "关"}")
     }
     /** 光丝浮光：播放条头像外缘那圈光。形态 0 随机 / 1 花 / 2 轨道 / 3 水波 / 4 蝶翼 / 5 电流。 */
     var silkHaloEnabled by mutableStateOf(store.getBoolean("silk-halo",true))
@@ -62,6 +64,7 @@ internal class DisplaySettings(context: Context) {
         if(homeLayout==mode) return
         homeLayout=mode
         store.edit().putString("home-layout",mode).apply()
+        DiagLog.i("FoliaSettings", "主页布局: $mode")
     }
     /** 设备布局：空 = 尚未选择（启动时弹窗）；phone = 手机布局，tablet = 平板布局。 */
     var deviceProfile by mutableStateOf(store.getString("device-profile","")?: "")
@@ -71,6 +74,7 @@ internal class DisplaySettings(context: Context) {
         if(deviceProfile==profile) return
         deviceProfile=profile
         store.edit().putString("device-profile",profile).apply()
+        DiagLog.i("FoliaSettings", "设备布局: $profile")
     }
     /** 网格首页顶部胶囊页签的显示开关（歌单/推荐/专辑/本地）。 */
     private val homeTabShown = mutableStateMapOf(
@@ -93,6 +97,7 @@ internal class DisplaySettings(context: Context) {
         if(hdrEnabled==enabled) return
         hdrEnabled=enabled
         store.edit().putBoolean("hdr-enabled",enabled).apply()
+        DiagLog.i("FoliaSettings", "HDR: ${if (enabled) "开" else "关"}")
     }
     var centerMusicBarEnabled by mutableStateOf(store.getBoolean("center-music-bar",false))
         private set
@@ -115,6 +120,7 @@ internal class DisplaySettings(context: Context) {
         if(lyricsTapToHideEnabled==enabled) return
         lyricsTapToHideEnabled=enabled
         store.edit().putBoolean("lyrics-tap-to-hide",enabled).apply()
+        DiagLog.i("FoliaSettings", "歌词点击隐藏控制栏: ${if (enabled) "开" else "关"}")
     }
     var lyricsAutoHideEnabled by mutableStateOf(store.getBoolean("lyrics-auto-hide",true))
         private set
@@ -122,6 +128,7 @@ internal class DisplaySettings(context: Context) {
         if(lyricsAutoHideEnabled==enabled) return
         lyricsAutoHideEnabled=enabled
         store.edit().putBoolean("lyrics-auto-hide",enabled).apply()
+        DiagLog.i("FoliaSettings", "歌词自动隐藏控制栏: ${if (enabled) "开" else "关"}")
     }
     var lyricsAutoHideSeconds by mutableIntStateOf(store.getInt("lyrics-auto-hide-sec",4).coerceIn(2,15))
         private set
@@ -130,6 +137,7 @@ internal class DisplaySettings(context: Context) {
         if(lyricsAutoHideSeconds==clamped) return
         lyricsAutoHideSeconds=clamped
         store.edit().putInt("lyrics-auto-hide-sec",clamped).apply()
+        DiagLog.i("FoliaSettings", "歌词自动隐藏延时: ${clamped}s")
     }
     var onFloatingLyricsChanged: (() -> Unit)? = null
     var floatingLyricsEnabled by mutableStateOf(store.getBoolean("floating-lyrics-enabled",false))
@@ -138,6 +146,7 @@ internal class DisplaySettings(context: Context) {
         if(floatingLyricsEnabled==enabled) return
         floatingLyricsEnabled=enabled
         store.edit().putBoolean("floating-lyrics-enabled",enabled).apply()
+        DiagLog.i("FoliaSettings", "桌面悬浮歌词: ${if (enabled) "开" else "关"}")
         onFloatingLyricsChanged?.invoke()
     }
     var floatingLyricsTwoLines by mutableStateOf(store.getBoolean("floating-lyrics-two-lines",true))

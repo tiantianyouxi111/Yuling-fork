@@ -1,5 +1,7 @@
 package top.izuna.yuling.spatial
 
+import top.izuna.yuling.DiagLog
+
 import top.izuna.yuling.LocalGripGate
 import top.izuna.yuling.GripGate
 import top.izuna.yuling.PinMusicBarSide
@@ -814,7 +816,7 @@ private class MapController(context: Context,source: (String)->ByteArray?,initia
                 } catch(error: Exception) {
                     if(!bitmap.isRecycled) bitmap.recycle()
                     command(22)
-                    android.util.Log.e("FoliaSpatial","Dust capture handoff failed",error)
+                    DiagLog.e("FoliaSpatial","Dust capture handoff failed",error)
                 }
             }
         });wake()

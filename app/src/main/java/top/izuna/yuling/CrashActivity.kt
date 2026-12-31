@@ -11,7 +11,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -75,11 +74,12 @@ internal object CrashReporter {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             val now = System.currentTimeMillis()
-            val trace = Log.getStackTraceString(throwable)
+            val trace = android.util.Log.getStackTraceString(throwable)
             runCatching {
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putLong(KEY_JVM_HANDLED_TS, now).commit()
             }
+            runCatching { DiagLog.logCrash(thread.name, throwable) }
             runCatching { app.bridge.recordCrash("thread=${thread.name}\n$trace") }
             val report = buildReport(
                 context = app,
@@ -146,7 +146,7 @@ internal object CrashReporter {
             val file = writeCrashFile(app, report) ?: return
             launchCrashScreen(app, file, reasonLabel)
         }.onFailure {
-            Log.w("FoliaCrash", "failed checking historical exit reasons", it)
+            DiagLog.w("FoliaCrash", "failed checking historical exit reasons", it)
         }
     }
 
@@ -221,8 +221,10 @@ internal object CrashReporter {
             appendLine("=== folia-xinxin Crash Report ===")
             appendLine("kind=$kind")
             appendLine("app=folia-xinxin v$versionName ($versionCode)")
+            appendLine("package=${context.packageName}")
             appendLine("abi=$abi android=${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.HARDWARE})")
+            appendLine("last_playback=${DiagLog.lastPlaybackSummary(context)}")
             appendLine("captured_at=${formatTime(System.currentTimeMillis())}")
             appendLine("========================================")
             appendLine()
@@ -235,14 +237,8 @@ internal object CrashReporter {
         }
     }
 
-    private fun readRecentDiagnostics(context: Context, maxLines: Int): String {
-        val logFile = File(context.cacheDir, "logs/folia-diagnostics.log")
-        if (!logFile.isFile) return ""
-        return runCatching {
-            val lines = logFile.readLines(Charsets.UTF_8)
-            lines.takeLast(maxLines).joinToString("\n")
-        }.getOrDefault("")
-    }
+    private fun readRecentDiagnostics(context: Context, maxLines: Int): String =
+        runCatching { DiagLog.recentCombined(context, maxLines) }.getOrDefault("")
 
     private fun writeCrashFile(context: Context, content: String): File? = runCatching {
         val dir = File(context.cacheDir, "logs")

@@ -19,7 +19,6 @@ import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
-import android.util.Log
 import android.view.Surface
 import java.io.File
 import java.nio.ByteBuffer
@@ -69,7 +68,7 @@ internal object BackgroundVideoOptimizer {
         if (uri.isEmpty() || cachedFile(context, uri) != null) return
         Thread({
             runCatching { optimizeIfNeeded(context.applicationContext, uri) }
-                .onFailure { Log.w(TAG, "Background video warm-up failed", it) }
+                .onFailure { DiagLog.w(TAG, "Background video warm-up failed", it) }
         }, "FoliaBgVideoWarm").apply {
             isDaemon = true
             priority = Thread.MIN_PRIORITY
@@ -138,7 +137,7 @@ internal object BackgroundVideoOptimizer {
             if (duration <= 0L || duration > MAX_DURATION_MS) return false
             maxOf(width, height) > MAX_SIDE || fps > TARGET_FPS + 1.5f
         } catch (error: Throwable) {
-            Log.w(TAG, "Could not inspect background video", error)
+            DiagLog.w(TAG, "Could not inspect background video", error)
             false
         } finally {
             runCatching { retriever.release() }
@@ -472,7 +471,7 @@ internal object BackgroundVideoOptimizer {
                 }
             } else {
                 tempFile.delete()
-                error.get()?.let { Log.w(TAG, "Background video transcode failed; using original", it) }
+                error.get()?.let { DiagLog.w(TAG, "Background video transcode failed; using original", it) }
             }
             runCatching { workerThread?.quitSafely() }
             done.countDown()

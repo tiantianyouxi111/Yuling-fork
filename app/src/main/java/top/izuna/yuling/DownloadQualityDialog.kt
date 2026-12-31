@@ -92,6 +92,11 @@ internal fun requestOnlineTrackDownload(
     if (track.provider.isBlank() || track.onlineId.isBlank()) return
     val app = FoliaApp.from(context)
     val remembered = DownloadPreferences.defaultQuality(context)
+    DiagLog.i(
+        "FoliaDownload",
+        "请求下载: 「${track.title}」- ${track.artist} · ${track.provider}:${track.onlineId}" +
+            " · 质量=${remembered.ifBlank { "待选择" }}",
+    )
     if (remembered.isNotBlank()) {
         app.downloadVersion++
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
@@ -99,12 +104,14 @@ internal fun requestOnlineTrackDownload(
             withContext(Dispatchers.Main) {
                 app.downloadVersion++
                 result.onSuccess {
+                    DiagLog.i("FoliaDownload", "已加入下载: 「${track.title}」 · 质量=${DownloadPreferences.qualityLabel(remembered)}")
                     Toast.makeText(
                         context.applicationContext,
                         "已加入下载：${track.title}（${DownloadPreferences.qualityLabel(remembered)}）",
                         Toast.LENGTH_SHORT,
                     ).show()
                 }.onFailure { err ->
+                    DiagLog.e("FoliaDownload", "加入下载失败: 「${track.title}」", err)
                     Toast.makeText(
                         context.applicationContext,
                         "下载失败：${err.message ?: "请稍后重试"}",
@@ -302,12 +309,18 @@ internal fun DownloadQualityDialog(
                                 if (rememberDefault) {
                                     DownloadPreferences.setDefaultQuality(context, selected)
                                 }
+                                DiagLog.i(
+                                    "FoliaDownload",
+                                    "开始下载: 「${activeTrack.title}」- ${activeTrack.artist}" +
+                                        " · ${activeTrack.provider}:${activeTrack.onlineId} · 质量=$selected",
+                                )
                                 scope.launch {
                                     val res = withContext(Dispatchers.IO) {
                                         runCatching { bridge.downloadOnlineTrack(activeTrack, selected) }
                                     }
                                     submitting = false
                                     res.onSuccess {
+                                        DiagLog.i("FoliaDownload", "下载已加入: 「${activeTrack.title}」 · 质量=$selected")
                                         Toast.makeText(
                                             context.applicationContext,
                                             "已加入下载：${activeTrack.title}",
@@ -315,6 +328,7 @@ internal fun DownloadQualityDialog(
                                         ).show()
                                         onStarted()
                                     }.onFailure { err ->
+                                        DiagLog.e("FoliaDownload", "下载失败: 「${activeTrack.title}」", err)
                                         error = err.message ?: "无法开始下载"
                                     }
                                 }

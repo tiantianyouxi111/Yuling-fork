@@ -73,8 +73,11 @@ internal fun PlayerLyricsPage(
     Box(Modifier.fillMaxSize().zIndex(if (open) 1f else -1f)
         .then(modifier).then(if (open) Modifier else Modifier.clearAndSetSemantics {})) {
         BackHandler(open && navigation?.modalOpen != true) { navigation?.back() }
+        // 右上角设置/账户卡片展开时，歌词页被完整遮住；暂停逐字 ticker 与 Monet 画布，
+        // 避免在设置页合成 51 行歌词的同时继续渲染底层歌词，白白抢主线程和 GPU。
+        val coveredByCornerSheet = navigation?.cornerSheetOpen == true && open
         MonetLyrics(bridge, playback, LocalFoliaDark.current, selected = true,
-            active = foreground && (open || !prepared), controlsVisible = open,
+            active = foreground && (open || !prepared) && !coveredByCornerSheet, controlsVisible = open,
             onStatus = { if (it == 1 || it == 2 || it == 3 || it == 5) prepared = true }, stagePlayer = true)
         // A real draw behind an opaque cover lets TextureView create its surface during
         // preloading. Alpha zero can skip that draw and postpone initialization until opening.

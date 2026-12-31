@@ -45,6 +45,8 @@ internal class CornerNavigation {
         return androidx.compose.ui.geometry.Rect(pose.left,pose.bottom-height,pose.left+pose.width,pose.bottom)
     }
     var modalOpen by mutableStateOf(false)
+    /** 右上角设置/账户卡片是否覆盖在歌词页上方（不含歌词设置小面板）。 */
+    var cornerSheetOpen by mutableStateOf(false)
     var playerVisible by mutableStateOf(false)
     // Layout follows the user's request immediately; page lifetime still includes
     // the outgoing pixel/camera transition so its content is never torn down early.

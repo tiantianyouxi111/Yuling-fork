@@ -10,7 +10,6 @@ import android.media.ExifInterface
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
-import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.Image
@@ -58,7 +57,7 @@ internal object MonetBackgroundLoader {
             if (cache.containsKey(uri)) return cache[uri]
         }
         val decoded = runCatching { decode(context, Uri.parse(uri)) }
-            .onFailure { Log.w(BG_TAG, "Could not decode background image", it) }
+            .onFailure { DiagLog.w(BG_TAG, "Could not decode background image", it) }
             .getOrNull()
             ?.asImageBitmap()
         synchronized(cache) {
@@ -243,12 +242,12 @@ private class MonetVideoView(context: Context, uriString: String) :
                 if (playWhenReady) runCatching { preparedPlayer.start() }
             }
             mp.setOnErrorListener { _, what, extra ->
-                Log.w(BG_TAG, "Background video error $what/$extra")
+                DiagLog.w(BG_TAG, "Background video error $what/$extra")
                 true
             }
             mp.prepareAsync()
         } catch (error: Exception) {
-            Log.w(BG_TAG, "Could not prepare background video", error)
+            DiagLog.w(BG_TAG, "Could not prepare background video", error)
             releasePlayer()
         }
     }

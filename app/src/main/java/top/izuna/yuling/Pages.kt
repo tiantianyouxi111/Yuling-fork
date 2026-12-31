@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import top.izuna.yuling.bridge.FoliaBridge
 import top.izuna.yuling.bridge.LibraryTrack
@@ -126,16 +127,25 @@ fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
 
 @Composable
 fun SearchPage(bridge: FoliaBridge, onBack: () -> Unit, onPlay: (List<LibraryTrack>, Int) -> Unit) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var snapshot by remember { mutableStateOf(SearchSnapshot(false, "", "", emptyList(), false, 0)) }
     LaunchedEffect(query) {
         if (query.isBlank()) {
             return@LaunchedEffect
         }
-        withContext(Dispatchers.IO) { bridge.beginSearch(query, 0) }
+        val q = query.trim()
+        DiagLog.rememberSearch(context, q)
+        DiagLog.i("FoliaSearch", "搜索页开始: 「$q」")
+        withContext(Dispatchers.IO) { bridge.beginSearch(q, 0) }
         while (isActive) {
             snapshot = withContext(Dispatchers.IO) { bridge.searchSnapshot() }
             if (!snapshot.loading) {
+                DiagLog.i(
+                    "FoliaSearch",
+                    "搜索页完成: 「$q」 · 命中 ${snapshot.tracks.size} 首" +
+                        if (snapshot.error.isNotBlank()) " · 错误=${snapshot.error}" else "",
+                )
                 break
             }
             delay(200)

@@ -145,6 +145,8 @@ internal class MonetPosterView(context: Context, bridge: FoliaBridge) : FrameLay
     private var rowsFailed = false
     private var posterStatus = 0
     private var viewport = LyricsViewport()
+    private var depthBlurApplied: Boolean? = null
+    private var lastJumpLogAt = 0L
     // FLIP only the retained rail's presentation. Text is measured once at the final
     // width; Rust springs carry position/velocity through another resize mid-flight.
     private val railMotion = Array(5) { doubleArrayOf(0.0, 0.0) }
@@ -250,7 +252,14 @@ internal class MonetPosterView(context: Context, bridge: FoliaBridge) : FrameLay
             rainbowPerChar,
         )
         val prepareStarted = android.os.SystemClock.uptimeMillis()
-        android.util.Log.i("FoliaLyrics", "Preparing ${lines.size} received lyric lines")
+        DiagLog.i(
+            "FoliaLyrics",
+            "Preparing ${lines.size} lyric lines · style=$style" +
+                " · rainbow=${if (rainbowEnabled) (if (rainbowPerChar) "逐字" else "行行同色") else "关"}" +
+                " · ${if (viewport.landscape) "横屏" else "竖屏"}" +
+                " · 深度模糊=${if (viewport.landscape && !RenderCompat.enabled) "开" else "关"}" +
+                " · song=${owner?.song ?: "-"}",
+        )
         // Keep the original row pools, spring chain and parse executor across songs.
         val view = ticker ?: NowPlayingLyricsTickerView(context).also {
             ticker = it
@@ -259,7 +268,7 @@ internal class MonetPosterView(context: Context, bridge: FoliaBridge) : FrameLay
             it.applyDarkMode(dark)
             // Portrait lyric rows are large and close together; keep waiting lines crisp instead
             // of applying the landscape depth blur that made them unreadable.
-            it.setLyricsDepthBlurEnabled(viewport.landscape)
+            it.setLyricsDepthBlurEnabled(viewport.landscape && !RenderCompat.enabled)
             it.setCustomLyricColor(customLyricColor, customPendingColor)
             it.setOnLyricSeekListener { ms -> seekSnapPending = true; poster.seek(ms) }
             it.setOnBlankTapListener { poster.onBackgroundTap() }
@@ -284,7 +293,10 @@ internal class MonetPosterView(context: Context, bridge: FoliaBridge) : FrameLay
                 view.prepareForRevealFrame {
                     if (generation == rowGeneration && !rowsFailed) {
                         rowsReady = true
-                        android.util.Log.i("FoliaLyrics", "Lyric rows ready in ${android.os.SystemClock.uptimeMillis() - prepareStarted} ms")
+                        DiagLog.i(
+                            "FoliaLyrics",
+                            "Lyric rows ready in ${android.os.SystemClock.uptimeMillis() - prepareStarted} ms · lines=${lines.size} · style=$style",
+                        )
                         poster.setTickerReady(true)
                         publish()
                     }
@@ -335,9 +347,16 @@ internal class MonetPosterView(context: Context, bridge: FoliaBridge) : FrameLay
         view.setMonetTextSize(rect[4], rect[5], viewport.landscape)
     }
 
-    fun update(song: ArtworkOwner?, snapshot: PlaybackSnapshot, night: Boolean, style: String, options: MonetOptions, nebbia: NebbiaOptions, visible: Boolean, viewport: LyricsViewport, perCharRainbow: Boolean = true, customBackground: Boolean = false, frameRate: Int = 60, drift: Boolean = false) {
+    fun update(song: ArtworkOwner?, snapshot: PlaybackSnapshot, night: Boolean, style: String, options: MonetOptions, nebbia: NebbiaOptions, visible: Boolean, viewport: LyricsViewport, perCharRainbow: Boolean = true, customBackground: Boolean = false, frameRate: Int = 60, drift: Boolean = false, depthBlurEnabled: Boolean = viewport.landscape && !RenderCompat.enabled) {
         this.viewport = viewport
-        ticker?.setLyricsDepthBlurEnabled(viewport.landscape)
+        val depthBlur = depthBlurEnabled
+        if (depthBlurApplied != depthBlur) {
+            depthBlurApplied = depthBlur
+            ticker?.setLyricsDepthBlurEnabled(depthBlur)
+            if (active && style == "monet") {
+                DiagLog.i("FoliaLyrics", "歌词深度模糊: ${if (depthBlur) "开" else "关"} · ${if (depthBlur) "横屏" else "竖屏/兼容渲染"}")
+            }
+        }
         val changed = owner != song
         val styleChanged = this.style != style
         if (changed) {
@@ -380,7 +399,19 @@ internal class MonetPosterView(context: Context, bridge: FoliaBridge) : FrameLay
         val nowUptime = android.os.SystemClock.uptimeMillis()
         val projected = if (clockStampUptime == 0L) nextPosition else position + (nowUptime - clockStampUptime)
         val jumped = clockStampUptime != 0L && abs(nextPosition - projected) > SEEK_DRIFT_MS
-        val snap = seekSnapPending || jumped
+        val manualSnap = seekSnapPending
+        val snap = manualSnap || jumped
+        if (snap && active && style == "monet" && rowsReady) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (manualSnap || now - lastJumpLogAt >= 1_000L) {
+                lastJumpLogAt = now
+                DiagLog.i(
+                    "FoliaLyrics",
+                    "歌词时钟跳转: ${nextPosition}ms · drift=${nextPosition - projected}ms" +
+                        " · manual=$manualSnap · jumped=$jumped · pos=$position",
+                )
+            }
+        }
         if (snap) seekSnapPending = false
         clockStampUptime = nowUptime
         val clockChanged = position != nextPosition || lyricPlaying != playing || active != visible

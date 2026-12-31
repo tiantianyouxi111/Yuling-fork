@@ -71,6 +71,7 @@ internal object YulingUpdater {
     fun checkForUpdates(context: Context, currentVersion: String) {
         if (activeJob?.isActive == true) return
         val app = context.applicationContext
+        DiagLog.i("YulingUpdater", "检查更新: 当前 v$currentVersion")
         activeJob = scope.launch {
             val state = _ui.value
             val cached = state.apkPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
@@ -84,13 +85,16 @@ internal object YulingUpdater {
             _ui.value = UiState(Phase.CHECKING, message = "正在检查 GitHub Releases…")
             val info = withContext(Dispatchers.IO) { check(app) }
             if (info == null) {
+                DiagLog.w("YulingUpdater", "检查更新失败: 无法连接 GitHub Releases")
                 _ui.value = UiState(Phase.ERROR, message = "检查失败：无法连接 GitHub Releases，请检查网络后重试")
                 return@launch
             }
             if (!isNewer(info.version, currentVersion)) {
+                DiagLog.i("YulingUpdater", "已是最新版本 v$currentVersion")
                 _ui.value = UiState(Phase.UP_TO_DATE, message = "已是最新版本 v$currentVersion")
                 return@launch
             }
+            DiagLog.i("YulingUpdater", "发现新版本 v${info.version}（当前 v$currentVersion）")
             _ui.value = UiState(
                 Phase.DOWNLOADING,
                 message = "发现新版本 v${info.version}，准备下载…",
@@ -122,12 +126,14 @@ internal object YulingUpdater {
                 }
             }
             if (file == null) {
+                DiagLog.w("YulingUpdater", "更新包下载失败: v${info.version}")
                 _ui.value = UiState(
                     Phase.ERROR,
                     message = "下载失败：国内镜像与 GitHub 直连均不可用，或安装包校验未通过",
                 )
                 return@launch
             }
+            DiagLog.i("YulingUpdater", "更新包下载完成: v${info.version} · ${file.length()} bytes")
             _ui.value = UiState(
                 Phase.READY,
                 message = "v${info.version} 下载完成，准备调起系统安装器…",
@@ -169,6 +175,7 @@ internal object YulingUpdater {
         }
         awaitingPermission = false
         val launched = install(context, apk)
+        DiagLog.i("YulingUpdater", "调起系统安装器: v$version · success=$launched")
         _ui.value = _ui.value.copy(
             phase = if (launched) Phase.INSTALLING else Phase.READY,
             message = if (launched) "已调起系统安装器，请确认安装 v$version" else "无法调起系统安装器，请再点一次“检查更新”重试",
@@ -305,7 +312,7 @@ internal object YulingUpdater {
                 if (!isValidApk(context, target, expectedVersion)) {
                     throw IllegalStateException("downloaded apk failed validation")
                 }
-            }.onFailure { android.util.Log.w("YulingUpdater", "download failed via $label: $address", it) }.isSuccess
+            }.onFailure { DiagLog.w("YulingUpdater", "download failed via $label: $address", it) }.isSuccess
             if (ok) return target
             target.delete()
         }

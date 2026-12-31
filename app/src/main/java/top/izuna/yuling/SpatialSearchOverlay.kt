@@ -125,6 +125,11 @@ internal fun SpatialSearchBubble(
         if (q.isNotEmpty()) {
             searchHistory = SearchHistory.add(context, q)
             historyNotice = null
+            DiagLog.rememberSearch(context, q)
+            DiagLog.i(
+                "FoliaSearch",
+                "搜索提交: 「$q」 · 范围=${if (scope == SearchScope.CURRENT) "当前列表($scopeTitle)" else "全网"}",
+            )
         }
     }
 
@@ -151,10 +156,20 @@ internal fun SpatialSearchBubble(
     LaunchedEffect(open, scope, trimmed) {
         if (!open || scope != SearchScope.ONLINE || trimmed.isEmpty()) return@LaunchedEffect
         delay(320)
+        DiagLog.rememberSearch(context, trimmed)
+        DiagLog.i("FoliaSearch", "全网搜索开始: 「$trimmed」")
         withContext(Dispatchers.IO) { bridge.beginSearch(trimmed, 0) }
         while (isActive) {
             onlineSnapshot = withContext(Dispatchers.IO) { bridge.searchSnapshot() }
-            if (!onlineSnapshot.loading) break
+            if (!onlineSnapshot.loading) {
+                val error = onlineSnapshot.error
+                DiagLog.i(
+                    "FoliaSearch",
+                    "全网搜索完成: 「$trimmed」 · 命中 ${onlineSnapshot.tracks.size} 首" +
+                        if (error.isNotBlank()) " · 错误=$error" else "",
+                )
+                break
+            }
             delay(180)
         }
     }
@@ -177,6 +192,16 @@ internal fun SpatialSearchBubble(
                     item.singer.contains(trimmed, ignoreCase = true)
                 ) IndexedSpatialItem(index, item) else null
             }
+        }
+    }
+    LaunchedEffect(open, scope, trimmed, matched.size) {
+        if (open && scope == SearchScope.CURRENT && trimmed.isNotEmpty()) {
+            delay(450)
+            DiagLog.rememberSearch(context, trimmed)
+            DiagLog.i(
+                "FoliaSearch",
+                "本地搜索: 「$trimmed」 · 列表=$scopeTitle(${items.size}) · 命中 ${matched.size} 首",
+            )
         }
     }
 
@@ -602,6 +627,10 @@ internal fun SpatialSearchBubble(
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable {
                                             saveQuery(trimmed)
+                                            DiagLog.i(
+                                                "FoliaSearch",
+                                                "播放全网搜索结果: 「${track.title}」- ${track.artist} · ${track.provider}:${track.onlineId}",
+                                            )
                                             keyboard?.hide()
                                             onDismiss()
                                             onPlayOnline(onlineSnapshot.tracks, index)

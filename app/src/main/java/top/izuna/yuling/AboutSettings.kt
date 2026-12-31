@@ -1,6 +1,8 @@
 // Settings -> About: version card, manual update check, update source and project credits.
 package top.izuna.yuling
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,8 +24,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.izuna.yuling.motion.GlassSwitch
 import top.izuna.yuling.spatial.sceneInk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 internal fun AboutSettingsSection(dark: Boolean, interactive: Boolean) {
@@ -34,6 +41,7 @@ internal fun AboutSettingsSection(dark: Boolean, interactive: Boolean) {
     val updateSource = remember(context) { YulingUpdater.source(context) }
     val updateState by YulingUpdater.ui.collectAsState()
     val updating = updateState.phase == YulingUpdater.Phase.CHECKING || updateState.phase == YulingUpdater.Phase.DOWNLOADING
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         WindowGroup(null, dark) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -67,36 +75,70 @@ internal fun AboutSettingsSection(dark: Boolean, interactive: Boolean) {
             AboutInfo("下载线路", "国内镜像优先（gh-proxy.com / ghproxy.net / ghfast.top），失败自动回退 GitHub 直连", ink)
         }
         WindowGroup("诊断", dark) {
-            var perfRunning by remember { mutableStateOf(PerfLog.isRunning()) }
-            var perfLive by remember { mutableStateOf(PerfLog.live()) }
-            LaunchedEffect(perfRunning) {
-                while (perfRunning) {
-                    perfLive = PerfLog.live()
-                    delay(900)
+            var diagStats by remember { mutableStateOf(DiagLog.stats()) }
+            var lastSource by remember { mutableStateOf(DiagLog.lastPlaybackSummary(context)) }
+            var stateSummary by remember { mutableStateOf(DiagLog.currentStateSummary(context)) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    diagStats = DiagLog.stats()
+                    lastSource = DiagLog.lastPlaybackSummary(context)
+                    stateSummary = DiagLog.currentStateSummary(context)
+                    delay(1200)
+                }
+            }
+            AboutSwitch(
+                title = "全量诊断日志",
+                detail = if (diagStats.enabled) {
+                    "已开启 · 已记录 ${diagStats.lineCount} 行 / ${formatLogSize(diagStats.sizeBytes)}；搜索词、歌词样式/彩虹/画幅、逐秒帧率/掉帧/最长单帧、播放、页面、下载、设置与错误堆栈都会写入"
+                } else {
+                    "开启后记录 App 全部关键事件：搜索词与结果、歌词样式与渲染参数、逐秒帧率/掉帧/最长单帧、播放/切歌、页面、下载、设置、错误堆栈；关闭时也在内存保留最近事件"
+                },
+                checked = diagStats.enabled,
+                dark = dark,
+                enabled = interactive,
+            ) { enabled ->
+                DiagLog.setEnabled(enabled)
+                diagStats = DiagLog.stats()
+            }
+            AboutInfo("当前歌词、搜索与性能", stateSummary, ink)
+            AboutInfo("设备信息", DiagLog.deviceSummary(context), ink)
+            AboutInfo("最近播放来源", lastSource, ink)
+            run {
+                AboutAction(
+                    "分享诊断日志",
+                    "导出当前状态、最近事件、设备信息、播放来源、App 与 Rust 内核日志（关闭开关也可导出最近事件）",
+                    ink, accent, enabled = interactive,
+                ) {
+                    scope.launch {
+                        val intent = withContext(Dispatchers.IO) { DiagLog.shareIntent(context) }
+                        if (intent != null) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(intent, "分享诊断日志").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        } else {
+                            Toast.makeText(context, "导出日志失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                AboutAction(
+                    "清空日志",
+                    "删除已记录的全部诊断日志与最近事件，保留「全量诊断日志」开关状态",
+                    ink, accent, enabled = interactive,
+                ) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { DiagLog.clear(context) }
+                        diagStats = DiagLog.stats()
+                    }
                 }
             }
             var compat by remember { mutableStateOf(RenderCompat.enabled) }
             AboutAction("兼容渲染",
-                if (compat) "已开启：顶栏与卡片不再做实时模糊，低配机更稳" else "低配机卡顿或掉帧时可开启，牺牲毛玻璃换流畅",
+                if (compat) "已开启：关闭顶栏/卡片/歌词毛玻璃与横屏歌词深度模糊，低配机更稳" else "低配机卡顿或掉帧时可开启，关闭毛玻璃与横屏歌词深度模糊换流畅",
                 ink, accent, enabled = interactive,
             ) {
                 compat = RenderCompat.toggle(context)
-            }
-            AboutAction("性能日志",
-                when {
-                    !perfRunning -> "开启后逐秒采样帧率、掉帧率与最长单帧，仅用于排查卡顿"
-                    perfLive.isNotBlank() -> perfLive
-                    else -> "正在采样…"
-                },
-                ink, accent, enabled = interactive,
-            ) {
-                perfRunning = PerfLog.toggle(context)
-                perfLive = PerfLog.live()
-            }
-            if (perfRunning || PerfLog.isRunning()) {
-                AboutAction("分享日志", "把机型、刷新率与帧率统计发出来，便于定位问题", ink, accent,
-                    enabled = interactive,
-                ) { PerfLog.share(context) }
             }
         }
         WindowGroup("关于", dark) {
@@ -139,6 +181,40 @@ private fun AboutAction(title: String, detail: String, ink: Color, accent: Color
             }
         }
     }
+}
+
+@Composable
+private fun AboutSwitch(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    dark: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val ink = sceneInk(dark)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            WindowText(title, if (enabled) ink else ink.copy(alpha = .4f), 15, FontWeight.Medium, lineHeight = 22)
+            WindowText(detail, ink.copy(alpha = .55f), 12, lineHeight = 18)
+        }
+        GlassSwitch(
+            checked = checked,
+            onCheckedChange = if (enabled) onChange else null,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
+    }
+}
+
+private fun formatLogSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
+    bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
 
 @Composable

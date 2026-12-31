@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -101,6 +100,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
                     val changed = status != result.first || result.second != null
                     status = result.first
                     result.second?.let { tracks = it }
+                    DiagLog.recordPlayback(appContext, result.first)
                     // 播放历史：同一首连续轮询只写一次，写盘放在 IO 线程。
                     tracks.getOrNull(result.first.queueIndex)?.let { track ->
                         val key = if (track.onlineId.isNotBlank()) "${track.provider}|${track.onlineId}" else "local|${track.id}"
@@ -132,7 +132,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
                     onSnapshot(result.first)
                     if (changed) invalidateState()
                 }
-            } catch(e: Exception) {if(e is CancellationException) throw e;Log.e(TAG,"refresh failed",e)}
+            } catch(e: Exception) {if(e is CancellationException) throw e;DiagLog.e(TAG,"refresh failed",e)}
             finally {refreshing=false}
         }
     }
@@ -160,13 +160,13 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
         if (now - endedSince < 350L) return
         endedSince = 0L
         repairing = true
-        Log.i(TAG, "queue did not advance at the end of a track; handing off")
+        DiagLog.i(TAG, "queue did not advance at the end of a track; handing off")
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { calls.withLock { bridge.next(); bridge.play() } }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "finished track handoff failed", e)
+                DiagLog.e(TAG, "finished track handoff failed", e)
             } finally {
                 repairing = false
             }
@@ -203,7 +203,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
         tailTrackId = Long.MIN_VALUE; tailAnchorPos = -1.0; tailAnchorAt = 0L
         if (repairing || !hasQueuedTrack(snapshot)) return
         repairing = true
-        Log.i(TAG, "audio clock stuck ${stalledFor}ms before the end; handing off")
+        DiagLog.i(TAG, "audio clock stuck ${stalledFor}ms before the end; handing off")
         scope.launch {
             try {
                 // A pause at the tail usually came from losing audio focus to whatever else is
@@ -212,7 +212,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
                 withContext(Dispatchers.IO) { calls.withLock { bridge.next(); bridge.play() } }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "stalled tail handoff failed", e)
+                DiagLog.e(TAG, "stalled tail handoff failed", e)
             } finally {
                 repairing = false
             }
@@ -235,13 +235,13 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
         if (now - pausedSince < 1_500L) return
         pausedSince = 0L
         if (!AudioFocus.acquire(appContext, bridge)) return
-        Log.i(TAG, "resuming a pause nobody asked for at ${snapshot.positionSeconds}s")
+        DiagLog.i(TAG, "resuming a pause nobody asked for at ${snapshot.positionSeconds}s")
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { calls.withLock { bridge.play() } }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "resume after unrequested pause failed", e)
+                DiagLog.e(TAG, "resume after unrequested pause failed", e)
             }
             refresh()
         }
@@ -276,14 +276,14 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
         stuckTrackId = Long.MIN_VALUE; stuckPos = -1.0; stuckAt = 0L
         if (!hasQueuedTrack(snapshot)) return
         repairing = true
-        Log.i(TAG, "transport frozen at ${snapshot.positionSeconds}s; handing off")
+        DiagLog.i(TAG, "transport frozen at ${snapshot.positionSeconds}s; handing off")
         scope.launch {
             try {
                 if (!AudioFocus.acquire(appContext, bridge)) return@launch
                 withContext(Dispatchers.IO) { calls.withLock { bridge.next(); bridge.play() } }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "frozen transport handoff failed", e)
+                DiagLog.e(TAG, "frozen transport handoff failed", e)
             } finally {
                 repairing = false
             }
@@ -332,6 +332,12 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        val current = status
+        DiagLog.i(
+            "FoliaPlayback",
+            "用户${if (playWhenReady) "播放" else "暂停"} · track=${current?.title ?: "-"}" +
+                " · pos=${String.format(java.util.Locale.US, "%.1f", current?.positionSeconds ?: 0.0)}s",
+        )
         if(playWhenReady&&!AudioFocus.acquire(appContext,bridge)) return Futures.immediateFailedFuture<Void>(IllegalStateException("Audio focus denied"))
         if(playWhenReady) PlaybackIntent.userPlaying()
         else {PlaybackIntent.userPaused();lastPauseRequestAt=SystemClock.uptimeMillis();AudioFocus.clearResume();AudioFocus.abandon()}
@@ -339,6 +345,13 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        val action = when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> "下一首"
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> "上一首"
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM -> "切到列表第 ${mediaItemIndex + 1} 首"
+            else -> "跳转 ${positionMs}ms"
+        }
+        DiagLog.i("FoliaPlayback", "用户操作: $action · track=${status?.title ?: "-"}")
         if(seekCommand!=Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM && !AudioFocus.acquire(appContext,bridge))
             return Futures.immediateFailedFuture<Void>(IllegalStateException("Audio focus denied"))
         return runBridge {
@@ -352,6 +365,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
     }
 
     override fun handleStop(): ListenableFuture<*> {
+        DiagLog.i("FoliaPlayback", "用户停止播放 · track=${status?.title ?: "-"}")
         return runBridge {
             AudioFocus.clearResume()
             bridge.stop()
@@ -364,6 +378,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
     }
 
     override fun handleSetMediaItems(mediaItems: List<MediaItem>,startIndex: Int,startPositionMs: Long): ListenableFuture<*> = runBridge {
+        DiagLog.i("FoliaPlayback", "设置媒体列表 · items=${mediaItems.size} · startIndex=$startIndex · startPos=${startPositionMs}ms")
         // MediaSession resumption refers to the queue already restored by the Rust owner.
         val current=bridge.status()
         if(startIndex>=0&&startIndex!=current.queueIndex) throw IllegalArgumentException("Restored queue index changed")
@@ -393,7 +408,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
         val built = try {
             tracks.mapIndexed { index, track -> item(index, track) }
         } catch (error: Exception) {
-            Log.e(TAG, "queue read failed", error)
+            DiagLog.e(TAG, "queue read failed", error)
             return cachedItems
         }
         cachedIndex = status.queueIndex
@@ -452,7 +467,7 @@ class FoliaPlayer(context: Context, private val bridge: FoliaBridge, looper: Loo
         val future=SettableFuture.create<Void>()
         scope.launch {
             try {withContext(Dispatchers.IO) {calls.withLock {block()}};refresh();future.set(null)}
-            catch(e: Exception) {Log.e(TAG,"playback command failed",e);future.setException(e)}
+            catch(e: Exception) {DiagLog.e(TAG,"playback command failed",e);future.setException(e)}
         }
         return future
     }

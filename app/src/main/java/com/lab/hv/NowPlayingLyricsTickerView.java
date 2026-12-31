@@ -1116,7 +1116,7 @@ public class NowPlayingLyricsTickerView extends FrameLayout {
       this.rowBuildActive = false;
       this.rowBuildOnPrepared = null;
       android.view.Choreographer.getInstance().removeFrameCallback(this.rowBuildFrame);
-      android.util.Log.w("FoliaLyrics", "Could not prepare lyric rows", error);
+      top.izuna.yuling.DiagLog.w("FoliaLyrics", "Could not prepare lyric rows", error);
       if (this.lyricsErrorListener != null) this.lyricsErrorListener.run();
    }
 

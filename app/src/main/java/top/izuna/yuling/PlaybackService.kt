@@ -10,7 +10,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +48,7 @@ class PlaybackService : MediaSessionService() {
                 Intent.ACTION_SCREEN_ON -> false
                 else -> return
             }
+            DiagLog.i(TAG, "screen state changed · lowPowerAudio=$lowPower")
             FoliaApp.from(context).bridge.setLowPowerAudio(lowPower)
         }
     }
@@ -57,10 +57,10 @@ class PlaybackService : MediaSessionService() {
             if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                 return
             }
-            Log.i(TAG, "audio route disconnected, pausing")
+            DiagLog.i(TAG, "audio route disconnected, pausing")
             AudioFocus.clearResume()
             scope.launch {
-                withContext(Dispatchers.IO) {runCatching {FoliaApp.from(context).bridge.pause()}.onFailure {Log.e(TAG,"pause after disconnect failed",it)}}
+                withContext(Dispatchers.IO) {runCatching {FoliaApp.from(context).bridge.pause()}.onFailure {DiagLog.e(TAG,"pause after disconnect failed",it)}}
                 AudioFocus.abandon();player?.refresh()
             }
         }
@@ -68,6 +68,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        DiagLog.i(TAG, "PlaybackService created")
         val app = FoliaApp.from(this)
         val created = FoliaPlayer(this, app.bridge, Looper.getMainLooper())
         val overlay = FloatingLyricsController(app).also {
@@ -165,6 +166,7 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         player = null
+        DiagLog.i(TAG, "PlaybackService destroyed")
         super.onDestroy()
     }
 

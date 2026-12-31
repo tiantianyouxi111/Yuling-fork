@@ -6,7 +6,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.util.Log
 import androidx.compose.runtime.*
 import top.izuna.yuling.bridge.FoliaBridge
 import top.izuna.yuling.bridge.PrefetchMode
@@ -75,9 +74,11 @@ class FoliaApp : Application() {
         displaySettings=DisplaySettings(this)
         AndroidContext.nativeInit(this)
         bridge = FoliaBridge.initialize(filesDir.absolutePath, cacheDir.absolutePath)
+        DiagLog.install(this)
         bridge.setPreferGlesLyrics(CrashReporter.shouldPreferGlesLyrics(this))
         CrashReporter.installJvmCrashHandler(this)
         CrashReporter.checkPendingNativeCrash(this)
+        DiagLog.logAppStarted()
         homeTab = runCatching { bridge.homeTab() }.getOrDefault("playlists")
         bridge.setSystemLocale(Locale.getDefault().toLanguageTag())
         audioEffects=top.izuna.yuling.audio.AudioEffects(this,bridge) {appearanceVersion++}
@@ -118,7 +119,7 @@ class FoliaApp : Application() {
                     publish(manager.getNetworkCapabilities(manager.activeNetwork))
                 }
             })
-        }.onFailure { Log.w("Folia", "network prefetch observer unavailable", it) }
+        }.onFailure { DiagLog.w("Folia", "network prefetch observer unavailable", it) }
     }
 
     companion object {

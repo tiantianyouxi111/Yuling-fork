@@ -32,6 +32,9 @@ internal object SearchHistory {
         val existing = list(context)
         val merged = (listOf(trimmed) + existing.filterNot { it.equals(trimmed, ignoreCase = true) }).take(LIMIT)
         write(context, merged)
+        if (existing.firstOrNull()?.equals(trimmed, ignoreCase = true) != true) {
+            DiagLog.i("FoliaSearch", "搜索历史记录: 「$trimmed」 · 共 ${merged.size} 条")
+        }
         return merged
     }
 
@@ -39,11 +42,13 @@ internal object SearchHistory {
         val trimmed = query.trim()
         val remaining = list(context).filterNot { it == trimmed }
         write(context, remaining)
+        DiagLog.i("FoliaSearch", "删除搜索历史: 「$trimmed」 · 剩 ${remaining.size} 条")
         return remaining
     }
 
     fun clear(context: Context): List<String> {
         prefs(context).edit().remove(KEY).apply()
+        DiagLog.i("FoliaSearch", "清空搜索历史")
         return emptyList()
     }
 

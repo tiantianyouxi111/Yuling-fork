@@ -71,6 +71,8 @@ private fun SettingsBody(bridge: FoliaBridge,dark: Boolean,interactive: Boolean,
     val settings=engine.settings
     val prefs=settings.value
     var section by remember {mutableStateOf("sound")}
+    LaunchedEffect(Unit) { DiagLog.i("FoliaUi", "打开设置页") }
+    LaunchedEffect(section) { DiagLog.i("FoliaUi", "设置分区: $section") }
     val sections=remember {listOf("sound" to "声音","playback" to "播放","home" to "主页","appearance" to "外观","stats" to "统计","advanced" to "高级","about" to "关于")}
     var menu by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(interactive) {if(!interactive) menu=null}

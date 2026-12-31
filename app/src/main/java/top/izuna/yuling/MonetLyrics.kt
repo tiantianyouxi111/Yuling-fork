@@ -141,6 +141,54 @@ internal fun MonetLyrics(bridge: FoliaBridge, playback: PlaybackSnapshot, dark: 
     val autoHideSeconds = displaySettings.lyricsAutoHideSeconds
     val playing = playback.state == TransportState.PLAYING && !playback.loading
     val supportsImmersive = isNebbia || candyStage || (!viewport.landscape && !stagePlayback)
+    // 诊断：只记录真正的播放歌词页（卡片预览不记），样式/彩虹/画幅/帧率/背景变化时各一条。
+    LaunchedEffect(
+        selected, source, settings.style, playback.title, viewport.landscape,
+        rainbowPerChar, settings.value.rainbowLyrics, settings.performanceFps,
+        showCustomBackground, backgroundKind, settings.particleDrift, RenderCompat.enabled,
+    ) {
+        if (!selected || source == null) return@LaunchedEffect
+        val style = settings.style
+        val depthBlur = viewport.landscape && !RenderCompat.enabled
+        val color = when {
+            style == "monet" && settings.value.rainbowLyrics ->
+                "彩虹（${if (rainbowPerChar) "逐字" else "行行同色"}）"
+            settings.lyricColorActive.isNotBlank() || settings.lyricColorPending.isNotBlank() ->
+                "自定义"
+            else -> "原版/关键词"
+        }
+        DiagLog.i("FoliaLyrics", buildString {
+            append("歌词页配置: 样式=${DiagLog.lyricStyleLabel(style)}（$style）")
+            append(" | 颜色=").append(color)
+            append(" | 画幅=").append(if (viewport.landscape) "横屏" else "竖屏")
+            append(" | 深度模糊=").append(
+                when {
+                    depthBlur -> "开"
+                    viewport.landscape -> "关（兼容渲染）"
+                    else -> "关"
+                }
+            )
+            append(" | 帧率上限=").append(settings.performanceFps).append("fps")
+            append(" | 自定义背景=").append(if (showCustomBackground) backgroundKind.ifBlank { "on" } else "关")
+            append(" | 浮尘=").append(if (settings.particleDrift) "开" else "关")
+            append(" | 兼容渲染=").append(if (RenderCompat.enabled) "开" else "关")
+            append(" | 歌曲=").append(playback.title.ifBlank { "-" })
+            if (playback.artist.isNotBlank()) append(" - ").append(playback.artist)
+        })
+    }
+    LaunchedEffect(selected, source, settings.style, status) {
+        if (selected && source != null && status != 0) {
+            val label = when (status) {
+                1 -> "歌词已渲染"
+                2 -> "无可用歌词"
+                3 -> "歌词背景渲染失败"
+                5 -> "歌词加载失败"
+                else -> "状态 $status"
+            }
+            val detail = if (status == 3 || status == 5) " · ${failure.orEmpty()}" else ""
+            DiagLog.i("FoliaLyrics", "歌词状态: $label（${DiagLog.lyricStyleLabel(settings.style)}）$detail")
+        }
+    }
     // Auto-hide chrome in Nebbia (all orientations) and portrait Monet; landscape Monet keeps its cover card.
     LaunchedEffect(
         supportsImmersive, autoHideEnabled, autoHideSeconds, controlsVisible, rendering, playing,
@@ -172,7 +220,9 @@ internal fun MonetLyrics(bridge: FoliaBridge, playback: PlaybackSnapshot, dark: 
         // glass panels fall back to the tinted surface instead of blurring a blank source.
         // Recording the whole page into a GraphicsLayer every frame is far too expensive
         // while a live video texture or full-stage scene is animating; tinted glass is enough.
-        val liveFrost = !stagePlayback && !showCustomBackground
+        // 兼容渲染下不做全页毛玻璃快照：API 31 上每 150ms 录一次整页显示列表，
+        // 在低端 SoC 上会和歌词逐字重绘抢 GPU；毛玻璃控件会自动退回纯色底。
+        val liveFrost = !stagePlayback && !showCustomBackground && !RenderCompat.enabled
         LaunchedEffect(liveFrost) { frost.live = liveFrost }
         Box(if (candyStage) Modifier.fillMaxSize() else Modifier.fillMaxSize().frostSource(frost, enabled = liveFrost)) {
             if (isHanabi && candyStage) {
@@ -242,7 +292,8 @@ internal fun MonetLyrics(bridge: FoliaBridge, playback: PlaybackSnapshot, dark: 
                             it.update(source, playback, dark, if (isCandy || isHanabi) "monet" else settings.style,
                                 settings.value, settings.nebbia, rendering, viewport, rainbowPerChar,
                                 customBackground = showCustomBackground, frameRate = settings.performanceFps,
-                                drift = settings.particleDrift)
+                                drift = settings.particleDrift,
+                                depthBlurEnabled = viewport.landscape && !RenderCompat.enabled)
                             it.applyLyricColor(settings.lyricColorActive, settings.lyricColorPending)
                         })
                 }
@@ -435,7 +486,14 @@ internal class MonetView(context: Context, private val bridge: FoliaBridge) :
     }
 
     fun update(owner: ArtworkOwner?, dark: Boolean, playing: Boolean, style: String, options: MonetOptions, nebbia: NebbiaOptions, active: Boolean, viewport: LyricsViewport, customBackground: Boolean = false, frameRate: Int = 60) {
-        val next = Scene(owner, dark, playing, style, options, nebbia, active, viewport, customBackground, frameRate.coerceIn(30, 120))
+        // 歌词文字由 Android 逐字 ticker 按 60fps 绘制；背景关闭时这层 wgpu 画布只负责
+        // 静态纸面/标题（以及可选频谱），没必要跟满 60fps 和 ticker 抢 GPU，封顶 30fps。
+        val canvasRate = if (style == "monet" && !customBackground) {
+            frameRate.coerceIn(30, 120).coerceAtMost(30)
+        } else {
+            frameRate.coerceIn(30, 120)
+        }
+        val next = Scene(owner, dark, playing, style, options, nebbia, active, viewport, customBackground, canvasRate)
         if (requested == next || disposed) return
         if (requested?.song != owner) songGeneration++
         val generation = songGeneration
@@ -490,7 +548,7 @@ internal class MonetView(context: Context, private val bridge: FoliaBridge) :
                     true
                 } else false
             } catch (error: Exception) {
-                android.util.Log.e("FoliaMonet", "Could not prepare lyrics surface", error)
+                DiagLog.e("FoliaMonet", "Could not prepare lyrics surface", error)
                 false
             } finally { surface.release() }
             if (ready) wake() else post { if (serial == id && !disposed) report(3) }
@@ -589,7 +647,7 @@ internal class MonetView(context: Context, private val bridge: FoliaBridge) :
             drawFrame(surfaceWidth, surfaceHeight, density, current.dark, current.viewport.left,
                 current.viewport.top, current.viewport.right, current.viewport.bottom)
         } catch (e: Exception) {
-            android.util.Log.e("FoliaMonet", "Could not draw lyrics", e)
+            DiagLog.e("FoliaMonet", "Could not draw lyrics", e)
             3
         }
         val status = result and 15

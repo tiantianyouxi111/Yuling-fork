@@ -9,7 +9,6 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.SystemClock
 import android.os.HandlerThread
-import android.util.Log
 import android.view.Display
 import android.view.Surface
 import androidx.compose.runtime.*
@@ -164,7 +163,7 @@ private fun gripReadings(context: Context, display: Display, grip: GripContact) 
         ?: sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED)
     val accel = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     if (sensors == null || gyro == null || accel == null) {
-        Log.w("FoliaGrip", "Grip sensing unavailable (gyro=${gyro != null}, accelerometer=${accel != null})")
+        DiagLog.w("FoliaGrip", "Grip sensing unavailable (gyro=${gyro != null}, accelerometer=${accel != null})")
         close()
         return@callbackFlow
     }
@@ -225,7 +224,7 @@ private fun gripReadings(context: Context, display: Display, grip: GripContact) 
         displays?.registerDisplayListener(displayListener, handler)
         if (!sensors.registerListener(listener, accel, 10_000, handler) ||
             !sensors.registerListener(listener, gyro, 10_000, handler)) {
-            Log.w("FoliaGrip", "Could not register ${gyro.name} and ${accel.name}")
+            DiagLog.w("FoliaGrip", "Could not register ${gyro.name} and ${accel.name}")
             close()
         }
         awaitClose()

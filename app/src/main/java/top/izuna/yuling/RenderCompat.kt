@@ -22,6 +22,7 @@ object RenderCompat {
         enabled = !enabled
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY, enabled).apply()
+        DiagLog.i("FoliaSettings", "兼容渲染: ${if (enabled) "开" else "关"}")
         return enabled
     }
 }

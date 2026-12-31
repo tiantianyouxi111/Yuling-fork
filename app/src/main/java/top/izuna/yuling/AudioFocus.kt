@@ -7,7 +7,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import top.izuna.yuling.bridge.FoliaBridge
 import top.izuna.yuling.bridge.TransportState
 
@@ -33,10 +32,10 @@ object AudioFocus {
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> onTransientLoss(current)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> duck(current)
-                else -> Log.i(TAG, "audio focus change $change")
+                else -> DiagLog.i(TAG, "audio focus change $change")
             }
         } catch (error: Exception) {
-            Log.e(TAG, "audio focus change failed", error)
+            DiagLog.e(TAG, "audio focus change failed", error)
         }
         main.post { onChanged?.invoke() }
     }
@@ -57,7 +56,7 @@ object AudioFocus {
             .also { request = it }
         val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (!granted) {
-            Log.w(TAG, "audio focus was not granted")
+            DiagLog.w(TAG, "audio focus was not granted")
         }
         return granted
     }
@@ -96,7 +95,7 @@ object AudioFocus {
         val volume = bridge.volume()
         duckedFrom = volume
         bridge.setOutputVolume(volume * 0.2f)
-        Log.i(TAG, "ducking volume from $volume")
+        DiagLog.i(TAG, "ducking volume from $volume")
     }
 
     private fun restore(bridge: FoliaBridge) {
